@@ -344,6 +344,7 @@ function renderSettings() {
 	$("#s-night").checked = data.settings.night.on;
 	$("#s-night-start").value = data.settings.night.start;
 	$("#s-night-end").value = data.settings.night.end;
+	$("#s-remind").value = data.settings.kiosk_remind ?? "full";
 }
 
 function renderAlerts() {
@@ -455,6 +456,7 @@ $("#save-settings").addEventListener("click", async () => {
 				night_on: $("#s-night").checked,
 				night_start: $("#s-night-start").value,
 				night_end: $("#s-night-end").value,
+				kiosk_remind: $("#s-remind").value,
 			},
 		});
 		toast("Settings saved");

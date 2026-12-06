@@ -195,6 +195,14 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 			<label>to <input type="time" id="s-night-end"></label>
 		</div>
 		<p class="muted">At night the kiosk shows only a dim clock with the day and date, so it doesn't light up the room. Medication reminders still come up. A tap says it's night-time.</p>
+		<div class="row" style="margin-top:10px">
+			<label>Pill reminder on the kiosk <select id="s-remind">
+				<option value="full">Full screen, with a chime</option>
+				<option value="gentle">Gentle: a quiet note on the pictures</option>
+				<option value="off">Off (texts only)</option>
+			</select></label>
+		</div>
+		<p class="muted">Gentle shows "Time for your … pills" on the pictures, with no chime and nothing taking over the screen. Mary can tap it to say she took them, or ignore it. Off shows nothing on the kiosk. Either way, you're still alerted if a dose isn't confirmed, and test doses always use the full screen.</p>
 		<div class="row"><button class="primary" id="save-settings">Save settings</button></div>
 	</section>
 
