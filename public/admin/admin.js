@@ -139,7 +139,7 @@ function renderTexts() {
 	const st = $("#sms-status");
 	let msg, cls;
 	if (!s.credentials) {
-		msg = "Not set up yet. Follow the Twilio setup guide; the last step brings you back here.";
+		msg = "Not set up yet. The Twilio setup guide walks you through it, and its step 8 brings you back here.";
 		cls = "";
 	} else if (!s.from) {
 		msg = "Twilio secrets are in. Click Connect Twilio.";
@@ -154,8 +154,12 @@ function renderTexts() {
 		msg = `On: texts go to Mary from ${s.from} at each dose time.`;
 		cls = "good";
 	}
-	st.textContent = msg;
 	st.className = `stat ${cls}`;
+	st.replaceChildren(
+		msg,
+		s.credentials ? "" : " ",
+		s.credentials ? "" : h("a", { href: "https://claude.ai/artifact/KyuxvgXMKMCQuwYg2kkbfe", target: "_blank", rel: "noopener" }, "Open the setup guide"),
+	);
 	$("#sms-connect-box").hidden = !s.credentials;
 	if (!renderTexts.filled) {
 		renderTexts.filled = true;

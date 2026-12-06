@@ -122,7 +122,7 @@ Then **Run workflow**.
 
 The Worker can text Mary at each dose time, and again at "remind again" if she hasn't answered, from a Twilio number. Her reply of OK (or yes, done, I took them, 👍) confirms the dose exactly like tapping **I took them** on the kiosk, so the 60-minute alert to your phone still works the same way. Anything else she texts is passed on to your phone. If a text can't be sent, you're alerted; Mary never gets an error.
 
-1. Create a Twilio account, upgrade it, buy a local number and register it for texting (A2P 10DLC, Sole Proprietor). The step-by-step guide is linked from the spec. Use `<kiosk address>/texting-privacy` and `<kiosk address>/texting-terms` as the privacy policy and terms links in the registration.
+1. Create a Twilio account, upgrade it, buy a local number and register it for texting (A2P 10DLC, Sole Proprietor). Follow the [step-by-step setup guide](https://claude.ai/artifact/KyuxvgXMKMCQuwYg2kkbfe). Use `<kiosk address>/texting-privacy` and `<kiosk address>/texting-terms` as the privacy policy and terms links in the registration.
 2. Add two GitHub secrets: `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (both on the Twilio Console home page), then **Run workflow**.
 3. In the admin page's **Text reminders** section, click **Connect Twilio**. It finds your number and points its incoming texts at `/sms/twilio`, so you never paste a webhook address into Twilio.
 4. Add your own phone as the **Test number** and Mary's mobile, and do the text part of the dry run. Then tick **Text Mary her reminders** and Save.
