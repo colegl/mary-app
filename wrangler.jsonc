@@ -7,7 +7,7 @@
  * the defaults; GitHub repository variables override them.
  *
  * Secrets (never in this file): KIOSK_TOKEN and TOKEN_ENCRYPTION_KEY are generated on the
- * first deploy; GOOGLE_CLIENT_ID/SECRET, NTFY_TOPIC or PUSHOVER_TOKEN/USER come from GitHub.
+ * first deploy; GOOGLE_CLIENT_ID/SECRET, TWILIO_ACCOUNT_SID/AUTH_TOKEN, NTFY_TOPIC or PUSHOVER_TOKEN/USER come from GitHub.
  * For local dev, copy .dev.vars.example to .dev.vars.
  */
 {
@@ -20,7 +20,7 @@
     "directory": "public",
     "binding": "ASSETS",
     // The Worker checks the device token or Cloudflare Access before these are served.
-    "run_worker_first": ["/api/*", "/admin", "/admin/*", "/oauth/*"]
+    "run_worker_first": ["/api/*", "/admin", "/admin/*", "/oauth/*", "/sms/*"]
   },
   "vars": {
     // Public origin of this Worker (used for the Google OAuth redirect). The deploy workflow sets it.

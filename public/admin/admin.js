@@ -107,7 +107,7 @@ function renderCalendar() {
 
 function doseStatus(d) {
 	if (d.confirmed_at) {
-		const who = d.confirmed_by === "admin" ? "marked done by you" : "Mary tapped";
+		const who = d.confirmed_by === "admin" ? "marked done by you" : d.confirmed_by === "sms" ? "Mary texted OK" : "Mary tapped";
 		const late = d.received_at && d.received_at - d.confirmed_at > 5 * 60000 ? ` (arrived ${fmtTime(d.received_at)})` : "";
 		return `✓ ${who} at ${fmtTime(d.confirmed_at)}${late}`;
 	}
@@ -119,6 +119,66 @@ function doseStatus(d) {
 	else parts.push("Not confirmed");
 	if (d.alerted_at) parts.push(`you were alerted at ${fmtTime(d.alerted_at)}`);
 	return parts.join(" · ");
+}
+
+const SMS_RESULTS = {
+	sent: "sent",
+	failed: "not sent",
+	confirmed: "✓ counted as taken",
+	already: "already done",
+	nothing_due: "no dose due; sent to you",
+	other: "sent to you",
+	stop: "STOP: texts turned off",
+	start: "START: texts back on",
+	help: "HELP",
+	unknown_sender: "unknown number; sent to you",
+};
+
+function renderTexts() {
+	const s = data.sms;
+	const st = $("#sms-status");
+	let msg, cls;
+	if (!s.credentials) {
+		msg = "Not set up yet. Follow the Twilio setup guide; the last step brings you back here.";
+		cls = "";
+	} else if (!s.from) {
+		msg = "Twilio secrets are in. Click Connect Twilio.";
+		cls = "";
+	} else if (!s.to) {
+		msg = `Connected to ${s.from}. Add Mary's mobile number below.`;
+		cls = "";
+	} else if (!s.on) {
+		msg = `Connected to ${s.from}. Texts to Mary are off: tick "Text Mary her reminders" and Save to start.`;
+		cls = "";
+	} else {
+		msg = `On: texts go to Mary from ${s.from} at each dose time.`;
+		cls = "good";
+	}
+	st.textContent = msg;
+	st.className = `stat ${cls}`;
+	$("#sms-connect-box").hidden = !s.credentials;
+	if (!renderTexts.filled) {
+		renderTexts.filled = true;
+		$("#sms-from").value = s.from ?? "";
+		$("#sms-to").value = s.to ?? "";
+		$("#sms-test-to").value = s.test_to ?? "";
+		$("#sms-first").value = s.texts.first;
+		$("#sms-again").value = s.texts.again;
+		$("#sms-thanks").value = s.texts.thanks;
+		$("#sms-on").checked = s.on;
+	}
+	const rows = s.log.map((t) =>
+		h(
+			"tr",
+			{ class: t.result === "failed" || t.result === "stop" ? "bad" : "" },
+			h("td", {}, fmtFull(t.at)),
+			h("td", {}, t.direction === "out" ? "→" : "←"),
+			h("td", {}, t.number === s.to ? "Mary" : t.number === s.test_to ? "Test" : t.number),
+			h("td", {}, t.body),
+			h("td", {}, SMS_RESULTS[t.result] ?? t.result, t.result === "failed" && t.detail ? h("div", { class: "muted" }, t.detail) : null),
+		),
+	);
+	$("#sms-log tbody").replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { colspan: 5, class: "muted" }, "No texts yet."))]));
 }
 
 function renderPhone() {
@@ -298,6 +358,7 @@ async function load() {
 	}
 	renderStatus();
 	renderPhone();
+	renderTexts();
 	renderDoses();
 	renderSchedule();
 	renderEvents();
@@ -397,6 +458,47 @@ $("#save-settings").addEventListener("click", async () => {
 		toast(String(e.message));
 	}
 });
+$("#sms-connect").addEventListener("click", async () => {
+	$("#sms-connect").disabled = true;
+	try {
+		const r = await api("/sms/connect", { json: {} });
+		toast(r.message);
+		if (r.ok) renderTexts.filled = false;
+		else $("#sms-status").textContent = r.message;
+	} catch (e) {
+		toast(String(e.message));
+	} finally {
+		$("#sms-connect").disabled = false;
+	}
+	load();
+});
+$("#sms-save").addEventListener("click", async () => {
+	try {
+		await api("/sms", {
+			json: {
+				from: $("#sms-from").value,
+				to: $("#sms-to").value,
+				test_to: $("#sms-test-to").value,
+				first: $("#sms-first").value,
+				again: $("#sms-again").value,
+				thanks: $("#sms-thanks").value,
+				on: $("#sms-on").checked,
+			},
+		});
+		renderTexts.filled = false;
+		toast($("#sms-on").checked ? "Saved. Mary gets a text at each dose time." : "Saved");
+		load();
+	} catch (e) {
+		toast(String(e.message));
+	}
+});
+for (const [id, who] of [["#sms-test", "test"], ["#sms-test-mary", "mary"]]) {
+	$(id).addEventListener("click", async () => {
+		const r = await api("/sms/test", { json: { who } });
+		toast(r.ok ? "Test text sent. Reply OK from that phone and watch Recent texts." : `Not sent: ${r.error}`);
+		load();
+	});
+}
 $("#show-link").addEventListener("click", async () => {
 	const r = await api("/kiosk-link");
 	$("#kiosk-link").textContent = r.url;

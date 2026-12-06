@@ -135,7 +135,7 @@ export async function watchDoses(env: Env, now: number): Promise<void> {
 		await sendAlert(
 			env,
 			"missed_dose",
-			`${test}Mary hasn't tapped "I took them" for her ${doseWords(d.dose)} (due ${describeDue(env, d)}, ${mins} min ago). ` +
+			`${test}Mary hasn't confirmed her ${doseWords(d.dose)} (due ${describeDue(env, d)}, ${mins} min ago). ` +
 				`Check the pillbox, then mark it done or skipped in the admin page.`,
 		);
 	}
@@ -148,13 +148,13 @@ export async function confirmDose(
 	env: Env,
 	id: string,
 	tappedAt: number,
-	source: "kiosk" | "admin",
+	source: "kiosk" | "sms" | "admin",
 	now: number,
 ): Promise<ConfirmResult> {
 	const d = await env.DB.prepare("SELECT * FROM dose_log WHERE id = ?").bind(id).first<DoseRow>();
 	if (!d) return { ok: false, reason: "unknown dose" };
 	if (d.confirmed_at) return { ok: true, dose: d }; // already recorded: the kiosk may retry
-	if (source === "kiosk" && d.skipped_at) return { ok: false, reason: "dose was skipped" };
+	if (source !== "admin" && d.skipped_at) return { ok: false, reason: "dose was skipped" };
 	if (source === "kiosk" && tappedAt < d.due_at - 5 * MIN) return { ok: false, reason: "dose not due yet" };
 
 	// Trust the kiosk's clock only within sane bounds.
@@ -167,16 +167,13 @@ export async function confirmDose(
 	const updated = (await env.DB.prepare("SELECT * FROM dose_log WHERE id = ?").bind(id).first<DoseRow>())!;
 
 	// If Gary was already alerted, tell him it was confirmed after all.
-	if (updated.alerted_at && !updated.late_notice_at && source === "kiosk") {
+	if (updated.alerted_at && !updated.late_notice_at && source !== "admin") {
 		await env.DB.prepare("UPDATE dose_log SET late_notice_at = ? WHERE id = ?").bind(now, id).run();
 		const p = localParts(at, env.TIMEZONE);
 		const test = d.dose === "test" ? "[TEST] " : "";
-		const delayed = now - at > 5 * MIN ? " (the kiosk sent it late, it was offline)" : "";
-		await sendAlert(
-			env,
-			"late_confirm",
-			`${test}Mary tapped "I took them" for her ${doseWords(d.dose)} at ${timeWords(p.h, p.mi)}${delayed}.`,
-		);
+		const delayed = source === "kiosk" && now - at > 5 * MIN ? " (the kiosk sent it late, it was offline)" : "";
+		const did = source === "sms" ? "texted back OK" : 'tapped "I took them"';
+		await sendAlert(env, "late_confirm", `${test}Mary ${did} for her ${doseWords(d.dose)} at ${timeWords(p.h, p.mi)}${delayed}.`);
 	}
 	return { ok: true, dose: updated };
 }

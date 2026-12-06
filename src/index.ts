@@ -21,6 +21,8 @@ import {
 	type DoseRow,
 } from "./doses";
 import { addDays, localParts, zonedToUtc } from "../public/app/shared/words.js";
+import { INBOUND_PATH, connectTwilio, handleInbound, recentTexts, sendSms, smsConfigFrom, textDueDoses } from "./sms";
+import { DEFAULT_TEXTS, normalizeUsNumber } from "./smstext.js";
 
 type App = { Bindings: Env };
 const app = new Hono<App>();
@@ -241,6 +243,10 @@ admin.get("/overview", async (c) => {
 			preevent_min: intSetting(settings, "preevent_min", 60),
 			night: nightSettings(settings),
 		},
+		sms: await (async () => {
+			const cfg = smsConfigFrom(env, settings);
+			return { ...cfg, defaults: DEFAULT_TEXTS, webhook: new URL(INBOUND_PATH, env.PUBLIC_URL).href, log: await recentTexts(env) };
+		})(),
 		heartbeats: heartbeats.results,
 		doses: doses.results,
 		alerts: alerts.results,
@@ -487,6 +493,60 @@ admin.post("/google/disconnect", async (c) => {
 	return c.json({ ok: true });
 });
 
+// ---------- Text reminders ----------
+
+admin.post("/sms", async (c) => {
+	const env = c.env;
+	const b = await c.req.json<{
+		on?: boolean;
+		to?: string;
+		test_to?: string;
+		from?: string;
+		first?: string;
+		again?: string;
+		thanks?: string;
+	}>();
+	const num = (v: string | undefined, label: string) => {
+		if (v === undefined) return undefined;
+		if (!v.trim()) return "";
+		const n = normalizeUsNumber(v);
+		if (!n) throw new Error(`${label} should be a 10-digit US phone number, like (555) 234-5678.`);
+		return n;
+	};
+	let to, testTo, from;
+	try {
+		to = num(b.to, "Mary's number");
+		testTo = num(b.test_to, "The test number");
+		from = num(b.from, "The Twilio number");
+	} catch (e) {
+		return c.json({ error: (e as Error).message }, 400);
+	}
+	const turningOn = b.on === true;
+	const cur = smsConfigFrom(env, await getSettings(env));
+	if (turningOn && !(to ?? cur.to)) return c.json({ error: "Add Mary's mobile number before turning text reminders on." }, 400);
+	if (b.first !== undefined && !b.first.trim()) return c.json({ error: "The reminder text can't be empty." }, 400);
+	if (to !== undefined) await setSetting(env, "sms_to", to);
+	if (testTo !== undefined) await setSetting(env, "sms_test_to", testTo);
+	if (from !== undefined) await setSetting(env, "sms_from", from);
+	for (const [k, v] of [["sms_text_first", b.first], ["sms_text_again", b.again], ["sms_text_thanks", b.thanks]] as const) {
+		if (v !== undefined) await setSetting(env, k, v.trim().slice(0, 320));
+	}
+	if (b.on !== undefined) await setSetting(env, "sms_on", b.on ? "1" : "0");
+	return c.json({ ok: true });
+});
+
+admin.post("/sms/connect", async (c) => c.json(await connectTwilio(c.env)));
+
+admin.post("/sms/test", async (c) => {
+	const env = c.env;
+	const b = await c.req.json<{ who?: "mary" | "test" }>().catch(() => ({}) as { who?: "mary" | "test" });
+	const cfg = smsConfigFrom(env, await getSettings(env));
+	const to = b.who === "mary" ? cfg.to : cfg.test_to || cfg.to;
+	if (!to) return c.json({ ok: false, error: "Add a phone number first." });
+	const r = await sendSms(env, cfg, to, "Test text from Mary's reminder number. Reply OK to check that replies come back.", null);
+	return c.json(r.ok ? { ok: true } : { ok: false, error: r.error });
+});
+
 admin.get("/kiosk-link", (c) => {
 	// The token travels in the fragment, so it never reaches server logs.
 	return c.json({ url: `${new URL("/", c.env.PUBLIC_URL).href}#setup=${encodeURIComponent(c.env.KIOSK_TOKEN)}` });
@@ -495,6 +555,8 @@ admin.get("/kiosk-link", (c) => {
 // ---------- Routing ----------
 
 app.route("/api/admin", admin);
+// Twilio posts incoming texts here (checked against Twilio's signature, not a password).
+app.post(INBOUND_PATH, (c) => handleInbound(c.env, c.req.raw, confirmDose));
 app.route("/api", kiosk);
 
 app.get("/oauth/google/start", adminAuth, async (c) => c.redirect(await googleAuthUrl(c.env)));
@@ -572,6 +634,11 @@ async function checkHeartbeat(env: Env, now: number): Promise<void> {
 
 async function scheduled(env: Env, now: number): Promise<void> {
 	await watchDoses(env, now);
+	try {
+		await textDueDoses(env, now);
+	} catch (e) {
+		console.error("text reminders failed", e);
+	}
 	await checkHeartbeat(env, now);
 	const lastAttempt = Number((await getSetting(env, "last_sync_attempt")) ?? "0");
 	if (now - lastAttempt >= SYNC_EVERY - 30_000) {

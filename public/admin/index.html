@@ -58,6 +58,8 @@ th { color: var(--soft); font-weight: 400; font-size: 14px; }
 code { font-size: 13px; word-break: break-all; }
 .steps { margin: 0; padding-left: 22px; display: grid; gap: 12px; }
 .steps .btn, .steps button { margin-top: 4px; }
+label.block { display: block; margin-top: 10px; }
+label.block textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -87,6 +89,32 @@ code { font-size: 13px; word-break: break-all; }
 			<p class="row"><code id="ntfy-topic"></code> <button id="ntfy-copy">Copy</button></p>
 			<p class="muted">Keep this name private: anyone who knows it can read the alerts.</p>
 		</details>
+	</section>
+
+	<section id="texts"><h2>Text reminders</h2>
+		<p id="sms-status" class="stat"></p>
+		<div id="sms-connect-box" class="row" style="margin-top:10px">
+			<button class="primary" id="sms-connect">Connect Twilio</button>
+			<span class="muted">Checks your Twilio secrets, finds your Twilio number, and sets it to send Mary's replies here.</span>
+		</div>
+		<div class="row" style="margin-top:12px">
+			<label>Twilio number <input id="sms-from" placeholder="filled in by Connect Twilio" autocomplete="off"></label>
+			<label>Mary's mobile <input id="sms-to" type="tel" placeholder="(555) 234-5678" autocomplete="off"></label>
+			<label>Test number (your phone) <input id="sms-test-to" type="tel" placeholder="(555) 234-5678" autocomplete="off"></label>
+		</div>
+		<p class="muted">Test doses from the Dry run section text the test number instead of Mary, so you can try the whole loop yourself first.</p>
+		<label class="block">Reminder at the dose time<textarea id="sms-first" rows="2" maxlength="320"></textarea></label>
+		<label class="block">Second reminder, if she hasn't answered (leave empty for none)<textarea id="sms-again" rows="2" maxlength="320"></textarea></label>
+		<label class="block">Reply when she answers OK (leave empty for none)<textarea id="sms-thanks" rows="1" maxlength="320"></textarea></label>
+		<p class="muted"><b>{dose}</b> becomes "morning pills", "noon pills" or "evening pills", and <b>{time}</b> becomes "8 in the morning". A reply of OK, yes, done, I took them or 👍 counts like tapping "I took them" on the kiosk. Anything else she texts is sent on to your phone.</p>
+		<div class="row" style="margin-top:6px">
+			<label><input type="checkbox" id="sms-on"> <b>Text Mary her reminders</b></label>
+			<button class="primary" id="sms-save">Save</button>
+			<button id="sms-test">Send a test text to the test number</button>
+			<button id="sms-test-mary">Send a test text to Mary</button>
+		</div>
+		<h3 style="margin:16px 0 6px;font-size:16px">Recent texts</h3>
+		<div class="table-wrap"><table id="sms-log"><thead><tr><th>When</th><th></th><th>Number</th><th>Text</th><th>Result</th></tr></thead><tbody></tbody></table></div>
 	</section>
 
 	<section id="calendar"><h2>Calendar</h2>

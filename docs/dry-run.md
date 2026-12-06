@@ -21,6 +21,20 @@ Use the **Dry run** section of the admin page. A test dose says "Time for your t
 | 9 | **Reboot.** Restart the Chromebook and sign in. | The app reopens on its own (from Startup) and Status shows a fresh check-in. Note whether you had to make it full screen by hand. |
 | 10 | **Sync failure** (optional). In Google Calendar settings, click **Reset** next to the secret address. Wait 30 minutes, then paste the new address in the admin page's Calendar box. | A "calendar sync failing" push after the second failed sync, and "recovered" after reconnecting. The kiosk kept showing the events it had. |
 
+## Text reminders (about 15 minutes, before Mary gets any texts)
+
+Do this once Twilio says your number's registration is approved ("Messaging enabled"). Put your own phone in **Test number** in the admin page's **Text reminders** section, and leave **Text Mary her reminders** ticked: test doses text the test number, never Mary.
+
+| # | Do | Expect |
+|---|---|---|
+| T1 | Click **Send a test text to the test number**. | The text arrives on your phone within seconds, and **Recent texts** shows it as "sent". If it says "not sent", the reason is under it. |
+| T2 | Reply **OK** to it. | Recent texts shows your reply as "no dose due; sent to you", and a "texted the reminder number" push arrives. That proves replies come back. |
+| T3 | Start a test dose: starts in 0, remind again 2, alert 4. Don't reply. | A "test pills" text at once, the "just checking" text at 2 minutes, and the `[TEST]` not-confirmed push at about 4–5 minutes. |
+| T4 | Now reply **OK**. | "Thank you, Mary!" comes back, Doses shows "Mary texted OK", and a `[TEST] …texted back OK` follow-up push arrives. |
+| T5 | Start another test dose (starts in 0). Reply **which pills?** | Nothing is counted; the question arrives as a push. Then reply **done**: counted, thank-you text. |
+| T6 | Start one more and tap **I took them** on the kiosk instead. | No "just checking" text at 2 minutes. |
+| T7 | Click **Send a test text to Mary** with Mary nearby. | It arrives on her phone, from the number you saved in her contacts. |
+
 ## Day 2: a real dose, with you there (about 20 minutes)
 
 Set the real dose times, upload the pillbox compartment photos, and turn the doses **On**. Then pick the next dose and be in the room.

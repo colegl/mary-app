@@ -22,7 +22,7 @@ import {
 } from "./shared/words.js";
 import { activeReminder, chimeKey, doseState, isClosed, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.3.0";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
