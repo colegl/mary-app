@@ -549,3 +549,28 @@ html:has(body.night) {
 	font-weight: 400;
 	margin: 1.5rem 0 0;
 }
+
+/* ---------- Gentle pill reminder: a quiet note, no takeover ---------- */
+
+.chip.gentle-note {
+	background: #f3e3c6;
+	color: #4a3414;
+	font-weight: 700;
+	border: none;
+	font-family: inherit;
+	cursor: pointer;
+}
+.night-note {
+	position: absolute;
+	bottom: 2.5rem;
+	left: 50%;
+	transform: translateX(-50%);
+	background: #3a3020;
+	color: #f0dcb4;
+	border: none;
+	border-radius: 2.5rem;
+	padding: 1rem 2rem;
+	font-family: inherit;
+	font-size: 2rem;
+	font-weight: 700;
+}

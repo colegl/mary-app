@@ -129,6 +129,7 @@ kiosk.get("/state", async (c) => {
 		morning_show: settings.morning_show ?? "08:30",
 		preevent_min: intSetting(settings, "preevent_min", 60),
 		night: nightSettings(settings),
+		kiosk_remind: kioskRemind(settings),
 		events: events.map((e) => ({
 			id: e.id,
 			date: e.start_date,
@@ -242,6 +243,7 @@ admin.get("/overview", async (c) => {
 			morning_show: settings.morning_show ?? "08:30",
 			preevent_min: intSetting(settings, "preevent_min", 60),
 			night: nightSettings(settings),
+			kiosk_remind: kioskRemind(settings),
 		},
 		sms: await (async () => {
 			const cfg = smsConfigFrom(env, settings);
@@ -255,6 +257,13 @@ admin.get("/overview", async (c) => {
 		schedule,
 	});
 });
+
+/** How the kiosk shows a due dose: "full" takes over the screen with a chime, "gentle" is a quiet note on the pictures, "off" shows nothing (texts do the reminding). */
+const KIOSK_REMIND = ["full", "gentle", "off"] as const;
+function kioskRemind(settings: Record<string, string>) {
+	const v = settings.kiosk_remind;
+	return (KIOSK_REMIND as readonly string[]).includes(v) ? v : "full";
+}
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -422,7 +431,12 @@ admin.post("/settings", async (c) => {
 		night_on?: boolean;
 		night_start?: string;
 		night_end?: string;
+		kiosk_remind?: string;
 	}>();
+	if (b.kiosk_remind !== undefined) {
+		if (!(KIOSK_REMIND as readonly string[]).includes(b.kiosk_remind)) return c.json({ error: "Pill reminder must be full, gentle or off" }, 400);
+		await setSetting(c.env, "kiosk_remind", b.kiosk_remind);
+	}
 	for (const k of ["night_start", "night_end"] as const) {
 		if (b[k] !== undefined && !HHMM.test(b[k]!)) return c.json({ error: "Night hours must be times like 21:00" }, 400);
 	}

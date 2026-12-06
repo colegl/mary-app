@@ -22,7 +22,7 @@ import {
 } from "./shared/words.js";
 import { activeReminder, chimeKey, doseState, isClosed, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.3.1";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
@@ -387,6 +387,31 @@ function nightNow(now) {
 /** Where to go when nothing else is up: the pictures by day, the dim night screen at night. */
 const home = (now = Date.now()) => (nightNow(now) ? "night" : "frame");
 
+/** How a due dose shows on the kiosk: "full" (takes over, chimes), "gentle" (a quiet note) or "off". Test doses are always full. */
+function remindMode(dose) {
+	if (dose.dose === "test") return "full";
+	const m = state?.kiosk_remind;
+	return m === "gentle" || m === "off" ? m : "full";
+}
+
+/** The dose to show as a quiet note right now, or null. */
+function gentleDose(now) {
+	const d = activeReminder(doses(), now, pending);
+	return d && remindMode(d) === "gentle" ? d : null;
+}
+
+/** Opens the reminder screen from the quiet note. It goes back to the pictures after a minute like any other screen. */
+function openGentle(ev, dose) {
+	ev.stopPropagation();
+	show("reminder", { ...dose, opened: true });
+}
+
+function gentleNote(now, cls) {
+	const d = gentleDose(now);
+	if (!d) return null;
+	return h("button", { class: cls, on: { click: (ev) => openGentle(ev, d) } }, h("span", {}, `Time for your ${doseWords(d.dose)}`));
+}
+
 function show(name, data = null) {
 	current = { name, data, since: Date.now() };
 	lastTouch = Date.now();
@@ -415,6 +440,7 @@ function nightScreen(now, data) {
 		h("div", { class: "night-clock" }, live("time", now)),
 		h("div", { class: "night-date" }, live("today", now)),
 		awake ? h("div", { class: "night-msg small" }, "Time to rest. The pictures come back in the morning.") : null,
+		gentleNote(now, "gentle-note night-note"),
 	);
 }
 
@@ -458,7 +484,8 @@ function frameScreen(now) {
 			"div",
 			{ class: "strip" },
 			h("div", { class: "when" }, h("div", { class: "daypart" }, live("daypart", now)), h("div", { class: "datetime" }, live("datetime", now))),
-			done ? h("div", { class: "chip" }, icon("check"), h("span", {}, `${capitalize(doseWords(done.dose))} done`)) : null,
+			gentleNote(now, "chip gentle-note") ??
+				(done ? h("div", { class: "chip" }, icon("check"), h("span", {}, `${capitalize(doseWords(done.dose))} done`)) : null),
 		),
 	);
 }
@@ -638,6 +665,7 @@ function reminderScreen(now, dose) {
 			pill,
 			h("button", { class: "took", on: { click: () => tookThem(dose) } }, icon("check"), h("span", {}, "I took them")),
 		),
+		dose.opened ? backButton() : null,
 	);
 }
 
@@ -722,7 +750,11 @@ function tick() {
 
 	// The reminder interrupts anything.
 	const active = activeReminder(doses(), now, pending);
-	if (active) {
+	if (active && remindMode(active) !== "full") {
+		// Gentle or off: nothing takes over and nothing chimes. A reminder Mary opened herself
+		// goes back to the pictures after a minute.
+		if (current.name === "reminder" && (current.data?.id !== active.id || now - lastTouch > IDLE_MS)) show(home(now));
+	} else if (active) {
 		if (current.name === "done" && current.data?.id === active.id) {
 			/* just confirmed: let the Done screen finish */
 		} else if (current.name !== "reminder" || current.data?.id !== active.id) {
@@ -757,6 +789,7 @@ function tick() {
 		lastMinute = p.mi;
 		if (current.name === "today" || current.name === "coming") render();
 		if (current.name === "frame") refreshChip(now);
+		if (current.name === "night") refreshNightNote(now);
 		maybeReload(p);
 	}
 }
@@ -766,15 +799,30 @@ function refreshChip(now) {
 	if (!strip) return;
 	const done = stripStatus(doses(), now, pending);
 	const old = strip.querySelector(".chip");
-	const text = done ? `${capitalize(doseWords(done.dose))} done` : "";
+	const g = gentleDose(now);
+	const text = g ? `Time for your ${doseWords(g.dose)}` : done ? `${capitalize(doseWords(done.dose))} done` : "";
 	if ((old?.textContent ?? "") === text) return;
 	old?.remove();
-	if (done) strip.append(h("div", { class: "chip" }, icon("check"), h("span", {}, text)));
+	const chip = gentleNote(now, "chip gentle-note") ?? (done ? h("div", { class: "chip" }, icon("check"), h("span", {}, text)) : null);
+	if (chip) strip.append(chip);
+}
+
+/** Night screen: add or remove the quiet note when a gentle dose comes due or closes. */
+function refreshNightNote(now) {
+	const page = root.querySelector(".night-page");
+	if (!page) return;
+	const g = gentleDose(now);
+	const old = page.querySelector(".gentle-note");
+	if ((old?.textContent ?? "") === (g ? `Time for your ${doseWords(g.dose)}` : "")) return;
+	old?.remove();
+	const note = gentleNote(now, "gentle-note night-note");
+	if (note) page.append(note);
 }
 
 function onDataChanged() {
 	if (current.name === "today" || current.name === "coming") render();
 	if (current.name === "frame") refreshChip(Date.now());
+	if (current.name === "night") refreshNightNote(Date.now());
 }
 
 /** Reload once a night at 3 AM to pick up new versions and clear any slow leaks. */
