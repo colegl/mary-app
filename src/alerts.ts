@@ -11,9 +11,11 @@ export type AlertKind =
 	| "online"
 	| "sync_failed"
 	| "sync_ok"
-	| "test";
+	| "test"
+	| "sms_failed"
+	| "sms_reply";
 
-const URGENT: AlertKind[] = ["missed_dose", "offline"];
+const URGENT: AlertKind[] = ["missed_dose", "offline", "sms_failed"];
 
 const TITLES: Record<AlertKind, string> = {
 	missed_dose: "Mary: dose not confirmed",
@@ -23,6 +25,8 @@ const TITLES: Record<AlertKind, string> = {
 	sync_failed: "Mary's kiosk: calendar sync failing",
 	sync_ok: "Mary's kiosk: calendar sync recovered",
 	test: "Mary's kiosk: test alert",
+	sms_failed: "Mary: reminder text problem",
+	sms_reply: "Mary texted the reminder number",
 };
 
 /**

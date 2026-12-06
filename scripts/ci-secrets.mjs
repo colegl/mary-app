@@ -23,6 +23,8 @@ const FROM_GITHUB = [
 	"NTFY_TOKEN",
 	"PUSHOVER_TOKEN",
 	"PUSHOVER_USER",
+	"TWILIO_ACCOUNT_SID",
+	"TWILIO_AUTH_TOKEN",
 ];
 
 const out = {};
