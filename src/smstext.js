@@ -24,7 +24,7 @@ export function prettyNumber(e164) {
 export const DEFAULT_TEXTS = {
 	first: "Hi Mary, it's time for your {dose}. Please reply OK when you've taken them. Love, Gary",
 	again: "Mary, just checking: have you taken your {dose}? Reply OK when you have. Love, Gary",
-	thanks: "Thank you, Mary!",
+	thanks: "Thank you, Mary! Love, Gary",
 };
 
 /**

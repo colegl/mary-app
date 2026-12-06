@@ -30,7 +30,7 @@ Do this once Twilio says your number's registration is approved ("Messaging enab
 | T1 | Click **Send a test text to the test number**. | The text arrives on your phone within seconds, and **Recent texts** shows it as "sent". If it says "not sent", the reason is under it. |
 | T2 | Reply **OK** to it. | Recent texts shows your reply as "no dose due; sent to you", and a "texted the reminder number" push arrives. That proves replies come back. |
 | T3 | Start a test dose: starts in 0, remind again 2, alert 4. Don't reply. | A "test pills" text at once, the "just checking" text at 2 minutes, and the `[TEST]` not-confirmed push at about 4–5 minutes. |
-| T4 | Now reply **OK**. | "Thank you, Mary!" comes back, Doses shows "Mary texted OK", and a `[TEST] …texted back OK` follow-up push arrives. |
+| T4 | Now reply **OK**. | "Thank you, Mary! Love, Gary" comes back, Doses shows "Mary texted OK", and a `[TEST] …texted back OK` follow-up push arrives. |
 | T5 | Start another test dose (starts in 0). Reply **which pills?** | Nothing is counted; the question arrives as a push. Then reply **done**: counted, thank-you text. |
 | T6 | Start one more and tap **I took them** on the kiosk instead. | No "just checking" text at 2 minutes. |
 | T7 | Click **Send a test text to Mary** with Mary nearby. | It arrives on her phone, from the number you saved in her contacts. |
