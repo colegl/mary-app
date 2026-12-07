@@ -121,7 +121,8 @@ export async function sendSms(env: Env, cfg: SmsConfig, to: string, body: string
 			result = { ok: false, code: null, error: String(e) };
 		}
 	}
-	await logSms(env, "out", to, body, doseId, result.ok ? "sent" : "failed", result.ok ? result.sid : `${result.code ?? ""} ${result.error}`.trim());
+	const okResult = cfg.provider === "phone" ? "queued" : "sent";
+	await logSms(env, "out", to, body, doseId, result.ok ? okResult : "failed", result.ok ? result.sid : `${result.code ?? ""} ${result.error}`.trim());
 	return result;
 }
 
@@ -153,7 +154,7 @@ async function sendByPhone(env: Env, to: string, body: string): Promise<SendResu
 		const r = await gate(login, "POST", "/messages", { textMessage: { text: body }, phoneNumbers: [to], ttl: 1200, withDeliveryReport: true });
 		if (r.status === 401 || r.status === 403) return { ok: false, code: 401, error: "The phone gateway didn't accept the username and password. Connect the phone again." };
 		if (r.status >= 300) return { ok: false, code: r.status, error: r.body?.message ?? `The phone gateway answered ${r.status}` };
-		return { ok: true, sid: String(r.body?.id ?? "queued") };
+		return { ok: true, sid: String(r.body?.id ?? "") };
 	} catch (e) {
 		return { ok: false, code: null, error: String(e) };
 	}
@@ -209,11 +210,9 @@ export async function textDueDoses(env: Env, now: number): Promise<void> {
 		if (!to) continue;
 		const body = fillText(d.which === "first" ? cfg.texts.first : cfg.texts.again, words(env, d));
 		if (!body) continue; // Gary blanked the second text: don't send one
+		// A failure is only logged (with the reason); Gary hears about it if the whole cycle fails.
 		const r = await sendSms(env, cfg, to, body, d.id);
-		if (!r.ok) {
-			const test = d.dose === "test" ? "[TEST] " : "";
-			await sendAlert(env, "sms_failed", `${test}Couldn't text Mary her ${doseWords(d.dose)} reminder. ${explainFailure(r)}`);
-		}
+		if (!r.ok) await env.DB.prepare("UPDATE sms_log SET detail = ? WHERE id = (SELECT MAX(id) FROM sms_log WHERE dose_id = ?)").bind(explainFailure(r), d.id).run();
 	}
 }
 
@@ -287,10 +286,19 @@ export async function handlePhone(env: Env, key: string, req: Request, confirm: 
 			const cfg = await smsConfig(env);
 			await sendSms(env, cfg, from, reply, null);
 		}
-	} else if (ev?.event === "sms:failed") {
-		const to = (p.phoneNumber ?? p.recipient ?? "") as string;
-		await logSms(env, "out", to, "", null, "failed", `phone: ${p.reason ?? "couldn't send"}`);
-		await sendAlert(env, "sms_failed", `The spare phone couldn't send a reminder text to ${to}${p.reason ? ` (${p.reason})` : ""}. Check that it's switched on, charged and has signal.`);
+	} else if (ev?.event === "sms:sent" || ev?.event === "sms:delivered" || ev?.event === "sms:failed") {
+		// The phone reports what happened to a text it was asked to send. Gary is only alerted
+		// if a whole reminder cycle fails (checkTextCycles).
+		const id = String(p.messageId ?? p.id ?? "");
+		if (id) {
+			const failed = ev.event === "sms:failed";
+			await env.DB.prepare(
+				`UPDATE sms_log SET result = ?, detail = CASE WHEN ? THEN ? ELSE detail END
+				 WHERE direction = 'out' AND detail = ? AND result IN ('queued', 'delivered', 'failed')`,
+			)
+				.bind(failed ? "failed" : "delivered", failed ? 1 : 0, `phone: ${p.reason ?? "couldn't send"}`, id)
+				.run();
+		}
 	}
 	return new Response("ok");
 }
@@ -423,7 +431,7 @@ export async function connectPhone(env: Env, username: string, password: string)
 	for (const w of (Array.isArray(list.body) ? list.body : []) as { id: string; url: string }[]) {
 		if (w.url?.startsWith(base)) await gate(login, "DELETE", `/webhooks/${encodeURIComponent(w.id)}`);
 	}
-	for (const event of ["sms:received", "sms:failed", "system:ping"]) {
+	for (const event of ["sms:received", "sms:sent", "sms:failed", "system:ping"]) {
 		const r = await gate(login, "POST", "/webhooks", { url: hook, event });
 		if (r.status >= 300) return { ok: false, message: `Couldn't set up ${event === "sms:received" ? "replies" : "failure alerts"} on the phone gateway: ${r.body?.message ?? r.status}` };
 	}
@@ -433,27 +441,45 @@ export async function connectPhone(env: Env, username: string, password: string)
 	return { ok: true, message: "Connected. Reminder texts now go out from your Android phone, and Mary's replies come back here." };
 }
 
-const PHONE_QUIET = 45 * MIN;
+const CYCLE_GRACE = 25 * MIN; // longer than the phone's 20-minute send window
 
 /**
- * Called every minute: if texts go through the phone and its app has stopped checking in
- * (the phone is off, or Android put the app to sleep), warn Gary once, and again when it's back.
- * Uses the alert app (ntfy), not a text, because texts are what's broken.
+ * Gary is told only when a whole reminder cycle failed: none of the texts for a dose
+ * (the one at the dose time and the follow-up) went out, and the dose still isn't confirmed.
+ * Single failures are only logged. Runs every minute; each dose is reported once.
  */
-export async function watchPhone(env: Env, now: number): Promise<void> {
-	const s = await getSettings(env);
-	const cfg = smsConfigFrom(env, s);
-	if (cfg.provider !== "phone" || !cfg.credentials || !cfg.on) return;
-	const seen = Number(s.phone_seen_at ?? 0);
-	if (!seen) return; // no check-in yet: the admin page says how to turn on Ping
-	const down = s.phone_down === "1";
-	if (now - seen > PHONE_QUIET && !down) {
-		await setSetting(env, "phone_down", "1");
-		const mins = Math.round((now - seen) / MIN);
-		await sendAlert(env, "sms_failed", `The phone that sends Mary's reminder texts hasn't checked in for ${mins} minutes, so her texts may not go out. Check that it's on and has signal, and open SMS Gateway to see that it says the service is running.`);
-	} else if (now - seen <= PHONE_QUIET && down) {
-		await setSetting(env, "phone_down", "0");
-		await sendAlert(env, "sms_reply", "The phone that sends reminder texts is checking in again. Texts to Mary are back to normal.");
+export async function checkTextCycles(env: Env, now: number): Promise<void> {
+	const cfg = await smsConfig(env);
+	if (!cfg.on || !cfg.to) return;
+	const followUp = Boolean(cfg.texts.again.trim());
+	const end = followUp ? "remind_again_at" : "due_at";
+	const { results } = await env.DB.prepare(
+		`SELECT * FROM dose_log
+		 WHERE sms_sent_at IS NOT NULL AND confirmed_at IS NULL AND skipped_at IS NULL
+		   AND ${end} + ? <= ? AND ${end} + ? > ?`,
+	)
+		.bind(CYCLE_GRACE, now, CYCLE_GRACE + 3 * 60 * MIN, now)
+		.all<DoseRow>();
+	for (const d of results) {
+		const row = await env.DB.prepare(
+			`SELECT
+			   SUM(CASE WHEN result IN ('sent', 'delivered') THEN 1 ELSE 0 END) AS ok,
+			   SUM(CASE WHEN result = 'cycle_failed' THEN 1 ELSE 0 END) AS told
+			 FROM sms_log WHERE dose_id = ? AND direction = 'out'`,
+		)
+			.bind(d.id)
+			.first<{ ok: number | null; told: number | null }>();
+		if ((row?.told ?? 0) > 0) continue;
+		// Twilio "sent" means accepted; the phone's texts count once the phone says they went.
+		const ok = cfg.provider === "phone"
+			? (await env.DB.prepare(`SELECT 1 FROM sms_log WHERE dose_id = ? AND direction = 'out' AND result = 'delivered' LIMIT 1`).bind(d.id).first())
+			: (row?.ok ?? 0) > 0;
+		if (ok) continue;
+		const to = recipient(cfg, d) ?? "";
+		await logSms(env, "out", to, "", d.id, "cycle_failed", null);
+		const test = d.dose === "test" ? "[TEST] " : "";
+		const where = cfg.provider === "phone" ? "Check that your phone is on, has signal, and SMS Gateway says the service is running." : "See Recent texts in the admin page for the reason.";
+		await sendAlert(env, "sms_failed", `${test}None of Mary's reminder texts for her ${doseWords(d.dose)} went out. ${where}`);
 	}
 }
 

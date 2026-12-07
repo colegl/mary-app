@@ -123,6 +123,9 @@ function doseStatus(d) {
 
 const SMS_RESULTS = {
 	sent: "sent",
+	queued: "waiting for the phone",
+	delivered: "sent ✓",
+	cycle_failed: "none of this dose's texts went out; you were alerted",
 	failed: "not sent",
 	confirmed: "✓ counted as taken",
 	already: "already done",
@@ -158,13 +161,7 @@ function renderTexts() {
 		msg = `On: texts go to Mary from ${via} at each dose time.`;
 		cls = "good";
 	}
-	if (phone && s.credentials) {
-		const quiet = !s.phone_seen_at || Date.now() - s.phone_seen_at > 45 * 60000;
-		msg += s.phone_seen_at
-			? ` The phone last checked in ${ago(s.phone_seen_at)}.${quiet ? " That's too long: check that it's on and SMS Gateway says the service is running." : ""}`
-			: " The phone hasn't checked in yet: in SMS Gateway, open Settings → Ping and set it to 900 seconds.";
-		if (quiet && s.on) cls = "bad";
-	}
+	if (phone && s.credentials && s.phone_seen_at) msg += ` Last heard from the phone ${ago(s.phone_seen_at)}.`;
 	st.className = `stat ${cls}`;
 	const guide = !phone && !s.credentials;
 	st.replaceChildren(

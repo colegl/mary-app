@@ -21,7 +21,7 @@ import {
 	type DoseRow,
 } from "./doses";
 import { addDays, localParts, zonedToUtc } from "../public/app/shared/words.js";
-import { INBOUND_PATH, PHONE_PATH, connectPhone, connectTwilio, handleInbound, handlePhone, recentTexts, sendSms, smsConfigFrom, textDueDoses, watchPhone } from "./sms";
+import { INBOUND_PATH, PHONE_PATH, connectPhone, connectTwilio, handleInbound, handlePhone, recentTexts, sendSms, smsConfigFrom, textDueDoses, checkTextCycles } from "./sms";
 import { DEFAULT_TEXTS, normalizeUsNumber } from "./smstext.js";
 
 type App = { Bindings: Env };
@@ -658,7 +658,7 @@ async function scheduled(env: Env, now: number): Promise<void> {
 	await watchDoses(env, now);
 	try {
 		await textDueDoses(env, now);
-		await watchPhone(env, now);
+		await checkTextCycles(env, now);
 	} catch (e) {
 		console.error("text reminders failed", e);
 	}
