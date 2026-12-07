@@ -21,7 +21,7 @@ import {
 	type DoseRow,
 } from "./doses";
 import { addDays, localParts, zonedToUtc } from "../public/app/shared/words.js";
-import { INBOUND_PATH, connectTwilio, handleInbound, recentTexts, sendSms, smsConfigFrom, textDueDoses } from "./sms";
+import { INBOUND_PATH, PHONE_PATH, connectPhone, connectTwilio, handleInbound, handlePhone, recentTexts, sendSms, smsConfigFrom, textDueDoses } from "./sms";
 import { DEFAULT_TEXTS, normalizeUsNumber } from "./smstext.js";
 
 type App = { Bindings: Env };
@@ -516,6 +516,7 @@ admin.post("/sms", async (c) => {
 		to?: string;
 		test_to?: string;
 		from?: string;
+		provider?: "twilio" | "phone";
 		first?: string;
 		again?: string;
 		thanks?: string;
@@ -531,7 +532,7 @@ admin.post("/sms", async (c) => {
 	try {
 		to = num(b.to, "Mary's number");
 		testTo = num(b.test_to, "The test number");
-		from = num(b.from, "The Twilio number");
+		from = num(b.from, "The texting number");
 	} catch (e) {
 		return c.json({ error: (e as Error).message }, 400);
 	}
@@ -545,11 +546,16 @@ admin.post("/sms", async (c) => {
 	for (const [k, v] of [["sms_text_first", b.first], ["sms_text_again", b.again], ["sms_text_thanks", b.thanks]] as const) {
 		if (v !== undefined) await setSetting(env, k, v.trim().slice(0, 320));
 	}
+	if (b.provider === "twilio" || b.provider === "phone") await setSetting(env, "sms_provider", b.provider);
 	if (b.on !== undefined) await setSetting(env, "sms_on", b.on ? "1" : "0");
 	return c.json({ ok: true });
 });
 
 admin.post("/sms/connect", async (c) => c.json(await connectTwilio(c.env)));
+admin.post("/sms/phone", async (c) => {
+	const b = await c.req.json<{ username?: string; password?: string }>().catch(() => ({}) as { username?: string; password?: string });
+	return c.json(await connectPhone(c.env, b.username ?? "", b.password ?? ""));
+});
 
 admin.post("/sms/test", async (c) => {
 	const env = c.env;
@@ -571,6 +577,8 @@ admin.get("/kiosk-link", (c) => {
 app.route("/api/admin", admin);
 // Twilio posts incoming texts here (checked against Twilio's signature, not a password).
 app.post(INBOUND_PATH, (c) => handleInbound(c.env, c.req.raw, confirmDose));
+// The spare phone's gateway posts here; the last part of the address is a secret.
+app.post(`${PHONE_PATH}/:key`, (c) => handlePhone(c.env, c.req.param("key"), c.req.raw, confirmDose));
 app.route("/api", kiosk);
 
 app.get("/oauth/google/start", adminAuth, async (c) => c.redirect(await googleAuthUrl(c.env)));

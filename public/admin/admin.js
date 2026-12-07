@@ -136,31 +136,41 @@ const SMS_RESULTS = {
 
 function renderTexts() {
 	const s = data.sms;
+	const phone = s.provider === "phone";
 	const st = $("#sms-status");
+	const via = phone ? `the spare phone${s.from ? ` (${s.from})` : ""}` : s.from;
 	let msg, cls;
 	if (!s.credentials) {
-		msg = "Not set up yet. The Twilio setup guide walks you through it, and its step 8 brings you back here.";
+		msg = phone
+			? "Not connected yet. Set up SMS Gateway on the spare phone, then fill in its Username and Password below and click Connect phone."
+			: "Not set up yet. The Twilio setup guide walks you through it, and its step 8 brings you back here.";
 		cls = "";
-	} else if (!s.from) {
+	} else if (!phone && !s.from) {
 		msg = "Twilio secrets are in. Click Connect Twilio.";
 		cls = "";
 	} else if (!s.to) {
-		msg = `Connected to ${s.from}. Add Mary's mobile number below.`;
+		msg = `Connected to ${via}. Add Mary's mobile number below.`;
 		cls = "";
 	} else if (!s.on) {
-		msg = `Connected to ${s.from}. Texts to Mary are off: tick "Text Mary her reminders" and Save to start.`;
+		msg = `Connected to ${via}. Texts to Mary are off: tick "Text Mary her reminders" and Save to start.`;
 		cls = "";
 	} else {
-		msg = `On: texts go to Mary from ${s.from} at each dose time.`;
+		msg = `On: texts go to Mary from ${via} at each dose time.`;
 		cls = "good";
 	}
 	st.className = `stat ${cls}`;
+	const guide = !phone && !s.credentials;
 	st.replaceChildren(
 		msg,
-		s.credentials ? "" : " ",
-		s.credentials ? "" : h("a", { href: "https://claude.ai/artifact/KyuxvgXMKMCQuwYg2kkbfe", target: "_blank", rel: "noopener" }, "Open the setup guide"),
+		guide ? " " : "",
+		guide ? h("a", { href: "https://claude.ai/artifact/KyuxvgXMKMCQuwYg2kkbfe", target: "_blank", rel: "noopener" }, "Open the setup guide") : "",
 	);
-	$("#sms-connect-box").hidden = !s.credentials;
+	$("#sms-provider").value = s.provider;
+	$("#phone-connect-box").hidden = !phone;
+	$("#phone-connect").textContent = phone && s.credentials ? "Connect again" : "Connect phone";
+	$("#sms-connect-box").hidden = phone || !s.credentials;
+	$("#sms-from-label").textContent = phone ? "Spare phone's number (optional)" : "Twilio number";
+	$("#sms-from").placeholder = phone ? "(555) 234-5678" : "filled in by Connect Twilio";
 	if (!renderTexts.filled) {
 		renderTexts.filled = true;
 		$("#sms-from").value = s.from ?? "";
@@ -483,6 +493,7 @@ $("#sms-save").addEventListener("click", async () => {
 		await api("/sms", {
 			json: {
 				from: $("#sms-from").value,
+				provider: $("#sms-provider").value,
 				to: $("#sms-to").value,
 				test_to: $("#sms-test-to").value,
 				first: $("#sms-first").value,
@@ -496,6 +507,30 @@ $("#sms-save").addEventListener("click", async () => {
 		load();
 	} catch (e) {
 		toast(String(e.message));
+	}
+});
+$("#sms-provider").addEventListener("change", async () => {
+	try {
+		await api("/sms", { json: { provider: $("#sms-provider").value } });
+		load();
+	} catch (e) {
+		toast(String(e.message));
+	}
+});
+$("#phone-connect").addEventListener("click", async () => {
+	$("#phone-connect").disabled = true;
+	try {
+		const r = await api("/sms/phone", { json: { username: $("#phone-user").value, password: $("#phone-pass").value } });
+		toast(r.message);
+		if (r.ok) {
+			$("#phone-user").value = "";
+			$("#phone-pass").value = "";
+		}
+		load();
+	} catch (e) {
+		toast(String(e.message));
+	} finally {
+		$("#phone-connect").disabled = false;
 	}
 });
 for (const [id, who] of [["#sms-test", "test"], ["#sms-test-mary", "mary"]]) {

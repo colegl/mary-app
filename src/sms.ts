@@ -1,4 +1,11 @@
-// Medication reminders by text message, through Twilio.
+// Medication reminders by text message, through Twilio or through a spare Android phone.
+//
+// Two ways to send ("sms_provider"):
+//  - "twilio": a Twilio number (needs carrier registration, which Twilio may refuse for
+//    one person texting family).
+//  - "phone": a spare Android phone with its own SIM, running SMS Gateway for Android
+//    (sms-gate.app) in Cloud mode. The Worker asks its cloud API to send, and the app
+//    posts Mary's replies to /sms/phone/<secret>. To carriers it's an ordinary phone.
 //
 // The dose watcher texts Mary at the dose time and again at "remind again" while the dose is
 // unconfirmed. When she texts back OK (or yes, done, 👍…), the dose counts as confirmed, the
@@ -11,6 +18,7 @@
 
 import type { Env } from "./env";
 import { getSettings, setSetting } from "./db";
+import { decrypt, encrypt, safeEqual } from "./crypto";
 import { sendAlert } from "./alerts";
 import type { DoseRow } from "./doses";
 import { DEFAULT_TEXTS, classifyReply, fillText, normalizeUsNumber, twilioSignature, xmlEscape } from "./smstext.js";
@@ -19,9 +27,14 @@ import { doseWords, localParts, timeWords } from "../public/app/shared/words.js"
 const MIN = 60_000;
 const API = "https://api.twilio.com/2010-04-01";
 export const INBOUND_PATH = "/sms/twilio";
+export const PHONE_PATH = "/sms/phone";
+const GATE = "https://api.sms-gate.app/3rdparty/v1";
+
+export type Provider = "twilio" | "phone";
 
 export interface SmsConfig {
-	credentials: boolean; // Twilio secrets are on the Worker
+	provider: Provider;
+	credentials: boolean; // Twilio secrets are on the Worker, or the phone is connected
 	on: boolean;
 	to: string | null; // Mary
 	test_to: string | null; // where test doses text instead, for the dry run
@@ -30,8 +43,10 @@ export interface SmsConfig {
 }
 
 export function smsConfigFrom(env: Env, s: Record<string, string>): SmsConfig {
+	const provider: Provider = s.sms_provider === "phone" ? "phone" : "twilio";
 	return {
-		credentials: Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN),
+		provider,
+		credentials: provider === "phone" ? Boolean(s.phone_login && s.phone_hook) : Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN),
 		on: s.sms_on === "1",
 		to: s.sms_to || null,
 		test_to: s.sms_test_to || null,
@@ -48,9 +63,9 @@ export async function smsConfig(env: Env): Promise<SmsConfig> {
 	return smsConfigFrom(env, await getSettings(env));
 }
 
-/** Ready to text: switched on, with secrets, a Twilio number and Mary's number. */
+/** Ready to text: switched on, connected (and for Twilio, a number chosen), with Mary's number. */
 function ready(cfg: SmsConfig): boolean {
-	return cfg.on && cfg.credentials && Boolean(cfg.from) && Boolean(cfg.to);
+	return cfg.on && cfg.credentials && (cfg.provider === "phone" || Boolean(cfg.from)) && Boolean(cfg.to);
 }
 
 /** The number a dose's texts go to: test doses use the test number when one is set. */
@@ -90,7 +105,8 @@ export type SendResult = { ok: true; sid: string } | { ok: false; code: number |
 /** Sends one text and logs it. Never throws. */
 export async function sendSms(env: Env, cfg: SmsConfig, to: string, body: string, doseId: string | null): Promise<SendResult> {
 	let result: SendResult;
-	if (!cfg.credentials) result = { ok: false, code: null, error: "Twilio isn't connected (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets are missing)" };
+	if (cfg.provider === "phone") result = await sendByPhone(env, to, body);
+	else if (!cfg.credentials) result = { ok: false, code: null, error: "Twilio isn't connected (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets are missing)" };
 	else if (!cfg.from) result = { ok: false, code: null, error: "No Twilio number yet. Click Connect Twilio in the admin page." };
 	else {
 		try {
@@ -105,6 +121,40 @@ export async function sendSms(env: Env, cfg: SmsConfig, to: string, body: string
 	}
 	await logSms(env, "out", to, body, doseId, result.ok ? "sent" : "failed", result.ok ? result.sid : `${result.code ?? ""} ${result.error}`.trim());
 	return result;
+}
+
+/** The phone gateway's login, kept encrypted in D1 as "username:password". */
+async function phoneLogin(env: Env): Promise<string | null> {
+	const sealed = (await getSettings(env)).phone_login;
+	if (!sealed) return null;
+	try {
+		return await decrypt(env.TOKEN_ENCRYPTION_KEY, sealed);
+	} catch {
+		return null;
+	}
+}
+
+async function gate(login: string, method: string, path: string, json?: unknown): Promise<{ status: number; body: any }> {
+	const res = await fetch(`${GATE}${path}`, {
+		method,
+		headers: { Authorization: `Basic ${btoa(login)}`, ...(json ? { "Content-Type": "application/json" } : {}) },
+		body: json ? JSON.stringify(json) : undefined,
+	});
+	return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+/** Asks the phone (through the gateway's cloud) to send one text. A text the phone can't send within 20 minutes is dropped, never sent stale. */
+async function sendByPhone(env: Env, to: string, body: string): Promise<SendResult> {
+	const login = await phoneLogin(env);
+	if (!login) return { ok: false, code: null, error: "The phone isn't connected. Click Connect phone in the admin page." };
+	try {
+		const r = await gate(login, "POST", "/messages", { textMessage: { text: body }, phoneNumbers: [to], ttl: 1200, withDeliveryReport: true });
+		if (r.status === 401 || r.status === 403) return { ok: false, code: 401, error: "The phone gateway didn't accept the username and password. Connect the phone again." };
+		if (r.status >= 300) return { ok: false, code: r.status, error: r.body?.message ?? `The phone gateway answered ${r.status}` };
+		return { ok: true, sid: String(r.body?.id ?? "queued") };
+	} catch (e) {
+		return { ok: false, code: null, error: String(e) };
+	}
 }
 
 /** Plain-language reason a text didn't go out, for Gary's alert. */
@@ -213,7 +263,36 @@ export async function handleInbound(env: Env, req: Request, confirm: Confirm): P
 
 	const form = new URLSearchParams(text);
 	const from = normalizeUsNumber(form.get("From")) ?? form.get("From") ?? "";
-	const body = (form.get("Body") ?? "").slice(0, 1000);
+	const reply = await inbound(env, from, (form.get("Body") ?? "").slice(0, 1000), confirm);
+	return twiml(reply ?? undefined);
+}
+
+/**
+ * The phone gateway posts here (sms:received, sms:failed). The address carries a random
+ * secret only this Worker and the gateway know, so nobody else can confirm a dose.
+ */
+export async function handlePhone(env: Env, key: string, req: Request, confirm: Confirm): Promise<Response> {
+	const want = (await getSettings(env)).phone_hook;
+	if (!want || !safeEqual(key, want)) return new Response("not found", { status: 404 });
+	const ev = (await req.json().catch(() => null)) as { event?: string; payload?: Record<string, any> } | null;
+	const p = ev?.payload ?? {};
+	if (ev?.event === "sms:received") {
+		const from = normalizeUsNumber(p.sender ?? p.phoneNumber) ?? String(p.sender ?? p.phoneNumber ?? "");
+		const reply = await inbound(env, from, String(p.message ?? "").slice(0, 1000), confirm);
+		if (reply) {
+			const cfg = await smsConfig(env);
+			await sendSms(env, cfg, from, reply, null);
+		}
+	} else if (ev?.event === "sms:failed") {
+		const to = (p.phoneNumber ?? p.recipient ?? "") as string;
+		await logSms(env, "out", to, "", null, "failed", `phone: ${p.reason ?? "couldn't send"}`);
+		await sendAlert(env, "sms_failed", `The spare phone couldn't send a reminder text to ${to}${p.reason ? ` (${p.reason})` : ""}. Check that it's switched on, charged and has signal.`);
+	}
+	return new Response("ok");
+}
+
+/** Handles one text from Mary (or the test number). Returns the reply to send back, if any. */
+async function inbound(env: Env, from: string, body: string, confirm: Confirm): Promise<string | null> {
 	const now = Date.now();
 	const cfg = await smsConfig(env);
 
@@ -221,20 +300,26 @@ export async function handleInbound(env: Env, req: Request, confirm: Confirm): P
 	if (!known) {
 		await logSms(env, "in", from, body, null, "unknown_sender", null);
 		await sendAlert(env, "sms_reply", `Someone other than Mary texted the reminder number (${from}): "${body}"`);
-		return twiml();
+		return null;
 	}
 	const who = from === cfg.to ? "Mary" : "The test number";
 	const kind = classifyReply(body);
 
 	if (kind === "stop") {
 		await logSms(env, "in", from, body, null, "stop", null);
+		if (cfg.provider === "phone") {
+			// No carrier opt-out on an ordinary phone: honour it ourselves.
+			if (from === cfg.to) await setSetting(env, "sms_on", "0");
+			await sendAlert(env, "sms_failed", `${who} texted "${body}", so reminder texts are now switched off. Turn them back on in the admin page if that was a mistake.`);
+			return null;
+		}
 		await sendAlert(env, "sms_failed", `${who} texted "${body}", so Twilio has turned the reminder texts off for that phone. Texting START to the reminder number turns them back on.`);
-		return twiml(); // Twilio sends its own confirmation
+		return null; // Twilio sends its own confirmation
 	}
 	if (kind === "start" || kind === "help") {
 		await logSms(env, "in", from, body, null, kind, null);
 		if (kind === "start") await sendAlert(env, "sms_reply", `${who} texted START: reminder texts are on again for that phone.`);
-		return twiml();
+		return null;
 	}
 
 	const dose = await doseForReply(env, cfg, from, now);
@@ -242,18 +327,18 @@ export async function handleInbound(env: Env, req: Request, confirm: Confirm): P
 		await confirm(env, dose.id, now, "sms", now);
 		await logSms(env, "in", from, body, dose.id, "confirmed", null);
 		const thanks = cfg.texts.thanks.trim();
-		if (thanks) await logSms(env, "out", from, thanks, dose.id, "sent", "reply");
-		return twiml(thanks || undefined);
+		if (thanks && cfg.provider === "twilio") await logSms(env, "out", from, thanks, dose.id, "sent", "reply");
+		return thanks || null; // the phone route sends (and logs) it through sendSms
 	}
 	if (kind === "yes" && (await recentlyConfirmed(env, from, cfg, now))) {
 		await logSms(env, "in", from, body, null, "already", null);
-		return twiml();
+		return null;
 	}
 	// Anything else (a question, "not yet", or an OK with nothing due) goes to Gary to judge.
 	await logSms(env, "in", from, body, dose?.id ?? null, kind === "yes" ? "nothing_due" : "other", null);
 	const about = dose ? ` It wasn't counted as taking her ${doseWords(dose.dose)}.` : "";
 	await sendAlert(env, "sms_reply", `${who} texted: "${body}"${about}`);
-	return twiml();
+	return null;
 }
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -306,6 +391,42 @@ export async function connectTwilio(env: Env): Promise<{ ok: boolean; message: s
 	}
 	await setSetting(env, "sms_from", chosen.phone_number);
 	return { ok: true, message: `Connected. Texts will come from ${chosen.phone_number}, and replies come back to the kiosk.` };
+}
+
+/**
+ * "Connect phone" in the admin page: checks the gateway login from the app's Home tab, points
+ * the phone's incoming texts and failed sends at this Worker, and keeps the login encrypted.
+ */
+export async function connectPhone(env: Env, username: string, password: string): Promise<{ ok: boolean; message: string }> {
+	username = username.trim();
+	password = password.trim();
+	if (!username || !password) return { ok: false, message: "Type the Username and Password shown on the app's Home tab (under Cloud server)." };
+	const login = `${username}:${password}`;
+	let list;
+	try {
+		list = await gate(login, "GET", "/webhooks");
+	} catch (e) {
+		return { ok: false, message: `Couldn't reach the phone gateway: ${e}` };
+	}
+	if (list.status === 401 || list.status === 403) return { ok: false, message: "The phone gateway didn't accept that username and password. Check them on the app's Home tab and try again." };
+	if (list.status >= 300) return { ok: false, message: `The phone gateway answered ${list.status}.` };
+
+	const settings = await getSettings(env);
+	const key = settings.phone_hook || [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+	const hook = new URL(`${PHONE_PATH}/${key}`, env.PUBLIC_URL).href;
+	const base = new URL(PHONE_PATH, env.PUBLIC_URL).href;
+	// Replace any earlier registrations of ours, so each text arrives once.
+	for (const w of (Array.isArray(list.body) ? list.body : []) as { id: string; url: string }[]) {
+		if (w.url?.startsWith(base)) await gate(login, "DELETE", `/webhooks/${encodeURIComponent(w.id)}`);
+	}
+	for (const event of ["sms:received", "sms:failed"]) {
+		const r = await gate(login, "POST", "/webhooks", { url: hook, event });
+		if (r.status >= 300) return { ok: false, message: `Couldn't set up ${event === "sms:received" ? "replies" : "failure alerts"} on the phone gateway: ${r.body?.message ?? r.status}` };
+	}
+	await setSetting(env, "phone_login", await encrypt(env.TOKEN_ENCRYPTION_KEY, login));
+	await setSetting(env, "phone_hook", key);
+	await setSetting(env, "sms_provider", "phone");
+	return { ok: true, message: "Connected. Reminder texts now go out from the spare phone, and Mary's replies come back here." };
 }
 
 /** Recent texts for the admin page. */

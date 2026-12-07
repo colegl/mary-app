@@ -93,12 +93,26 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 
 	<section id="texts"><h2>Text reminders</h2>
 		<p id="sms-status" class="stat"></p>
+		<div class="row" style="margin-top:10px">
+			<label>Send texts from <select id="sms-provider">
+				<option value="phone">The spare Android phone</option>
+				<option value="twilio">Twilio</option>
+			</select></label>
+		</div>
+		<div id="phone-connect-box" style="margin-top:10px">
+			<p class="muted">On the spare phone, open <b>SMS Gateway</b>, switch on <b>Cloud server</b>, and copy the <b>Username</b> and <b>Password</b> it shows on its Home tab into these boxes.</p>
+			<div class="row">
+				<label>Username <input id="phone-user" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+				<label>Password <input id="phone-pass" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+				<button class="primary" id="phone-connect">Connect phone</button>
+			</div>
+		</div>
 		<div id="sms-connect-box" class="row" style="margin-top:10px">
 			<button class="primary" id="sms-connect">Connect Twilio</button>
 			<span class="muted">Checks your Twilio secrets, finds your Twilio number, and sets it to send Mary's replies here.</span>
 		</div>
 		<div class="row" style="margin-top:12px">
-			<label>Twilio number <input id="sms-from" placeholder="filled in by Connect Twilio" autocomplete="off"></label>
+			<label><span id="sms-from-label">Twilio number</span> <input id="sms-from" placeholder="filled in by Connect Twilio" autocomplete="off"></label>
 			<label>Mary's mobile <input id="sms-to" type="tel" placeholder="(555) 234-5678" autocomplete="off"></label>
 			<label>Test number (your phone) <input id="sms-test-to" type="tel" placeholder="(555) 234-5678" autocomplete="off"></label>
 		</div>
