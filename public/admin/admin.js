@@ -138,11 +138,11 @@ function renderTexts() {
 	const s = data.sms;
 	const phone = s.provider === "phone";
 	const st = $("#sms-status");
-	const via = phone ? `the spare phone${s.from ? ` (${s.from})` : ""}` : s.from;
+	const via = phone ? `your Android phone${s.from ? ` (${s.from})` : ""}` : s.from;
 	let msg, cls;
 	if (!s.credentials) {
 		msg = phone
-			? "Not connected yet. Set up SMS Gateway on the spare phone, then fill in its Username and Password below and click Connect phone."
+			? "Not connected yet. Set up SMS Gateway on your Android phone, then fill in its Username and Password below and click Connect phone."
 			: "Not set up yet. The Twilio setup guide walks you through it, and its step 8 brings you back here.";
 		cls = "";
 	} else if (!phone && !s.from) {
@@ -158,6 +158,13 @@ function renderTexts() {
 		msg = `On: texts go to Mary from ${via} at each dose time.`;
 		cls = "good";
 	}
+	if (phone && s.credentials) {
+		const quiet = !s.phone_seen_at || Date.now() - s.phone_seen_at > 45 * 60000;
+		msg += s.phone_seen_at
+			? ` The phone last checked in ${ago(s.phone_seen_at)}.${quiet ? " That's too long: check that it's on and SMS Gateway says the service is running." : ""}`
+			: " The phone hasn't checked in yet: in SMS Gateway, open Settings → Ping and set it to 900 seconds.";
+		if (quiet && s.on) cls = "bad";
+	}
 	st.className = `stat ${cls}`;
 	const guide = !phone && !s.credentials;
 	st.replaceChildren(
@@ -169,7 +176,7 @@ function renderTexts() {
 	$("#phone-connect-box").hidden = !phone;
 	$("#phone-connect").textContent = phone && s.credentials ? "Connect again" : "Connect phone";
 	$("#sms-connect-box").hidden = phone || !s.credentials;
-	$("#sms-from-label").textContent = phone ? "Spare phone's number (optional)" : "Twilio number";
+	$("#sms-from-label").textContent = phone ? "That phone's number (optional)" : "Twilio number";
 	$("#sms-from").placeholder = phone ? "(555) 234-5678" : "filled in by Connect Twilio";
 	if (!renderTexts.filled) {
 		renderTexts.filled = true;

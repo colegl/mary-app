@@ -34,6 +34,7 @@ export type Provider = "twilio" | "phone";
 
 export interface SmsConfig {
 	provider: Provider;
+	phone_seen_at: number | null; // last check-in from the phone's app
 	credentials: boolean; // Twilio secrets are on the Worker, or the phone is connected
 	on: boolean;
 	to: string | null; // Mary
@@ -46,6 +47,7 @@ export function smsConfigFrom(env: Env, s: Record<string, string>): SmsConfig {
 	const provider: Provider = s.sms_provider === "phone" ? "phone" : "twilio";
 	return {
 		provider,
+		phone_seen_at: Number(s.phone_seen_at) || null,
 		credentials: provider === "phone" ? Boolean(s.phone_login && s.phone_hook) : Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN),
 		on: s.sms_on === "1",
 		to: s.sms_to || null,
@@ -276,6 +278,8 @@ export async function handlePhone(env: Env, key: string, req: Request, confirm: 
 	if (!want || !safeEqual(key, want)) return new Response("not found", { status: 404 });
 	const ev = (await req.json().catch(() => null)) as { event?: string; payload?: Record<string, any> } | null;
 	const p = ev?.payload ?? {};
+	// Any event proves the phone's app is alive and reaching us.
+	await setSetting(env, "phone_seen_at", String(Date.now()));
 	if (ev?.event === "sms:received") {
 		const from = normalizeUsNumber(p.sender ?? p.phoneNumber) ?? String(p.sender ?? p.phoneNumber ?? "");
 		const reply = await inbound(env, from, String(p.message ?? "").slice(0, 1000), confirm);
@@ -419,14 +423,38 @@ export async function connectPhone(env: Env, username: string, password: string)
 	for (const w of (Array.isArray(list.body) ? list.body : []) as { id: string; url: string }[]) {
 		if (w.url?.startsWith(base)) await gate(login, "DELETE", `/webhooks/${encodeURIComponent(w.id)}`);
 	}
-	for (const event of ["sms:received", "sms:failed"]) {
+	for (const event of ["sms:received", "sms:failed", "system:ping"]) {
 		const r = await gate(login, "POST", "/webhooks", { url: hook, event });
 		if (r.status >= 300) return { ok: false, message: `Couldn't set up ${event === "sms:received" ? "replies" : "failure alerts"} on the phone gateway: ${r.body?.message ?? r.status}` };
 	}
 	await setSetting(env, "phone_login", await encrypt(env.TOKEN_ENCRYPTION_KEY, login));
 	await setSetting(env, "phone_hook", key);
 	await setSetting(env, "sms_provider", "phone");
-	return { ok: true, message: "Connected. Reminder texts now go out from the spare phone, and Mary's replies come back here." };
+	return { ok: true, message: "Connected. Reminder texts now go out from your Android phone, and Mary's replies come back here." };
+}
+
+const PHONE_QUIET = 45 * MIN;
+
+/**
+ * Called every minute: if texts go through the phone and its app has stopped checking in
+ * (the phone is off, or Android put the app to sleep), warn Gary once, and again when it's back.
+ * Uses the alert app (ntfy), not a text, because texts are what's broken.
+ */
+export async function watchPhone(env: Env, now: number): Promise<void> {
+	const s = await getSettings(env);
+	const cfg = smsConfigFrom(env, s);
+	if (cfg.provider !== "phone" || !cfg.credentials || !cfg.on) return;
+	const seen = Number(s.phone_seen_at ?? 0);
+	if (!seen) return; // no check-in yet: the admin page says how to turn on Ping
+	const down = s.phone_down === "1";
+	if (now - seen > PHONE_QUIET && !down) {
+		await setSetting(env, "phone_down", "1");
+		const mins = Math.round((now - seen) / MIN);
+		await sendAlert(env, "sms_failed", `The phone that sends Mary's reminder texts hasn't checked in for ${mins} minutes, so her texts may not go out. Check that it's on and has signal, and open SMS Gateway to see that it says the service is running.`);
+	} else if (now - seen <= PHONE_QUIET && down) {
+		await setSetting(env, "phone_down", "0");
+		await sendAlert(env, "sms_reply", "The phone that sends reminder texts is checking in again. Texts to Mary are back to normal.");
+	}
 }
 
 /** Recent texts for the admin page. */
