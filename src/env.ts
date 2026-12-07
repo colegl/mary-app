@@ -28,4 +28,4 @@ export interface Env {
 }
 
 /** App version the kiosk compares against to know when to reload (at 3 AM). Bump on deploy. */
-export const APP_VERSION = "0.3.2";
+export const APP_VERSION = "0.3.3";
