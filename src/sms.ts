@@ -310,6 +310,9 @@ async function inbound(env: Env, from: string, body: string, confirm: Confirm): 
 
 	const known = from && (from === cfg.to || from === (cfg.test_to || cfg.to));
 	if (!known) {
+		// On Gary's own phone every text he gets arrives here: other people's texts are his
+		// business, not the kiosk's. Drop them without storing or forwarding anything.
+		if (cfg.provider === "phone") return null;
 		await logSms(env, "in", from, body, null, "unknown_sender", null);
 		await sendAlert(env, "sms_reply", `Someone other than Mary texted the reminder number (${from}): "${body}"`);
 		return null;
