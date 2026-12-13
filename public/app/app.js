@@ -23,7 +23,7 @@ import {
 } from "./shared/words.js";
 import { activeReminder, chimeKey, doseState, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "0.4.1";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
@@ -363,10 +363,22 @@ function show(name, data = null) {
 	render();
 }
 
+/**
+ * No scrolling: drop the furthest-out Today rows or Coming up cards until the rest fit
+ * the screen whole. Squeezing them instead clipped the event names and left only the times.
+ */
+function fitList() {
+	const list = root.querySelector(".rows, .cards");
+	if (!list) return;
+	while (list.children.length > 1 && list.scrollHeight > list.clientHeight + 1) list.lastElementChild.remove();
+}
+if (document.fonts) document.fonts.ready.then(() => fitList());
+
 function render() {
 	const now = Date.now();
 	const page = SCREENS[current.name](now, current.data);
 	root.replaceChildren(page);
+	fitList();
 	if (current.name === "frame") startFrame(now);
 	else clearInterval(frameTimer);
 	document.body.classList.toggle("night", current.name === "night");
