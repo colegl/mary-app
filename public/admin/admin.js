@@ -358,7 +358,7 @@ function renderSettings() {
 	$("#s-night").checked = data.settings.night.on;
 	$("#s-night-start").value = data.settings.night.start;
 	$("#s-night-end").value = data.settings.night.end;
-	$("#s-remind").value = data.settings.kiosk_remind ?? "full";
+	$("#s-remind").value = data.settings.kiosk_remind ?? "brief";
 }
 
 function renderAlerts() {

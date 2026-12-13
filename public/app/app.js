@@ -1,10 +1,11 @@
-// Mary's kiosk. One page, six screens: frame (home), menu, today, coming up, reminder, done.
+// Mary's kiosk. One page, six screens: frame (home), menu, today, coming up, reminder, night.
 //
 // Rules from the spec, enforced here:
 //  - Day, part of day, date and time are on every screen.
 //  - At most three big buttons; no scrolling or swiping.
 //  - Every screen Mary opens goes back to the frame after 60 s without a touch.
-//  - The medication reminder interrupts anything, and stays until it's tapped or the dose window ends.
+//  - The medication reminder is silent and has no buttons: it comes up for a minute at the dose
+//    time and at "remind again", then goes back. Mary confirms by replying to the text.
 //  - Mary never sees an error: everything falls back to the last good data in local storage.
 
 import {
@@ -20,13 +21,12 @@ import {
 	timeWords,
 	weekdayName,
 } from "./shared/words.js";
-import { activeReminder, chimeKey, doseState, isClosed, stripStatus } from "./shared/doses.js";
+import { activeReminder, chimeKey, doseState, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.3.3";
+const APP_VERSION = "0.4.0";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
-const DONE_MS = 10 * SEC;
 const PHOTO_MS = 30 * SEC;
 const STATE_MS = 1 * MIN;
 const PHOTOS_LIST_MS = 5 * MIN;
@@ -77,7 +77,6 @@ let photos = store.get("photos", []); // last good /api/photos list
 let seenPhotos = store.get("seenPhotos", null); // ids already on this kiosk; null until the first list arrives
 let freshPhotos = store.get("freshPhotos", []); // ids waiting for their first showing
 let pending = store.get("pending", {}); // doseId -> tapped_at, not yet acknowledged by the server
-let chimed = store.get("chimed", {}); // chime key -> time played
 let shown = store.get("shown", {}); // proactive Today shows already done: key -> time
 
 const token = () => store.get("token", "");
@@ -264,46 +263,6 @@ function photoOrder(now) {
 	return out;
 }
 
-// ---------- Chime (Web Audio, so there's no file to fail to load) ----------
-
-let audio;
-function unlockAudio() {
-	try {
-		audio ??= new AudioContext();
-		if (audio.state === "suspended") audio.resume();
-	} catch {
-		/* no audio */
-	}
-}
-
-function chime() {
-	try {
-		unlockAudio();
-		if (!audio) return;
-		const t0 = audio.currentTime + 0.05;
-		const notes = [
-			[659.25, 0],
-			[523.25, 0.5],
-			[659.25, 1.8],
-			[523.25, 2.3],
-		];
-		for (const [freq, at] of notes) {
-			const osc = audio.createOscillator();
-			const gain = audio.createGain();
-			osc.type = "sine";
-			osc.frequency.value = freq;
-			gain.gain.setValueAtTime(0, t0 + at);
-			gain.gain.linearRampToValueAtTime(0.16, t0 + at + 0.04);
-			gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.4);
-			osc.connect(gain).connect(audio.destination);
-			osc.start(t0 + at);
-			osc.stop(t0 + at + 1.5);
-		}
-	} catch {
-		/* silent is fine */
-	}
-}
-
 // ---------- DOM helpers ----------
 
 function h(tag, attrs = {}, ...children) {
@@ -387,30 +346,16 @@ function nightNow(now) {
 /** Where to go when nothing else is up: the pictures by day, the dim night screen at night. */
 const home = (now = Date.now()) => (nightNow(now) ? "night" : "frame");
 
-/** How a due dose shows on the kiosk: "full" (takes over, chimes), "gentle" (a quiet note) or "off". Test doses are always full. */
-function remindMode(dose) {
-	if (dose.dose === "test") return "full";
-	const m = state?.kiosk_remind;
-	return m === "gentle" || m === "off" ? m : "full";
+/**
+ * How a due dose shows on the kiosk. Mary confirms by replying to the text, never on the kiosk
+ * (Gary, 2026-12-13: two ways to confirm was confusing). "brief": a silent reminder screen with
+ * no buttons, for a minute at the dose time and again at "remind again", then back to the
+ * pictures. "off": nothing on the kiosk.
+ */
+function remindMode() {
+	return state?.kiosk_remind === "off" ? "off" : "brief";
 }
-
-/** The dose to show as a quiet note right now, or null. */
-function gentleDose(now) {
-	const d = activeReminder(doses(), now, pending);
-	return d && remindMode(d) === "gentle" ? d : null;
-}
-
-/** Opens the reminder screen from the quiet note. It goes back to the pictures after a minute like any other screen. */
-function openGentle(ev, dose) {
-	ev.stopPropagation();
-	show("reminder", { ...dose, opened: true });
-}
-
-function gentleNote(now, cls) {
-	const d = gentleDose(now);
-	if (!d) return null;
-	return h("button", { class: cls, on: { click: (ev) => openGentle(ev, d) } }, h("span", {}, `Time for your ${doseWords(d.dose)}`));
-}
+const BRIEF_MS = 60 * SEC;
 
 function show(name, data = null) {
 	current = { name, data, since: Date.now() };
@@ -440,7 +385,6 @@ function nightScreen(now, data) {
 		h("div", { class: "night-clock" }, live("time", now)),
 		h("div", { class: "night-date" }, live("today", now)),
 		awake ? h("div", { class: "night-msg small" }, "Time to rest. The pictures come back in the morning.") : null,
-		gentleNote(now, "gentle-note night-note"),
 	);
 }
 
@@ -484,8 +428,7 @@ function frameScreen(now) {
 			"div",
 			{ class: "strip" },
 			h("div", { class: "when" }, h("div", { class: "daypart" }, live("daypart", now)), h("div", { class: "datetime" }, live("datetime", now))),
-			gentleNote(now, "chip gentle-note") ??
-				(done ? h("div", { class: "chip" }, icon("check"), h("span", {}, `${capitalize(doseWords(done.dose))} done`)) : null),
+			done ? h("div", { class: "chip" }, icon("check"), h("span", {}, `${capitalize(doseWords(done.dose))} done`)) : null,
 		),
 	);
 }
@@ -653,47 +596,14 @@ function reminderScreen(now, dose) {
 			else pill.remove();
 		});
 	}
+	// No buttons: a tap anywhere goes back to the pictures, and so does a minute without one.
 	return h(
 		"div",
-		{ class: "page reminder" },
+		{ class: "page reminder", role: "button", "aria-label": "Back to pictures", on: { click: () => show(home()) } },
 		h("div", { class: "orient" }, live("full", now)),
 		h("h1", {}, `Time for your ${doseWords(dose.dose)}`),
-		isTest ? h("div", { class: "note" }, "This is a test. Tap the green button.") : null,
-		h(
-			"div",
-			{ class: "act" },
-			pill,
-			h("button", { class: "took", on: { click: () => tookThem(dose) } }, icon("check"), h("span", {}, "I took them")),
-		),
-		dose.opened ? backButton() : null,
-	);
-}
-
-function tookThem(dose) {
-	if (pending[dose.id] || isClosed(dose, pending)) return;
-	pending[dose.id] = Date.now();
-	store.set("pending", pending);
-	show("done", dose);
-	flushPending();
-}
-
-function doneScreen(now, dose) {
-	const z = tz();
-	let thanks = "Thank you, Mary.";
-	if (dose.dose !== "test") {
-		const today = localParts(now, z).date;
-		const later = doses()
-			.filter((d) => d.date === today && d.dose !== "test" && d.due_at > dose.due_at)
-			.sort((a, b) => a.due_at - b.due_at)[0];
-		thanks = later ? `Thank you, Mary. Next are your ${doseWords(later.dose)}.` : "Thank you, Mary. That's all your pills for today.";
-	}
-	return h(
-		"div",
-		{ class: "page done-page", role: "button", "aria-label": "Back to pictures", on: { click: () => show(home()) } },
-		h("div", { class: "check" }, icon("check")),
-		h("h1", {}, `${capitalize(doseWords(dose.dose))}: done`),
-		h("div", { class: "thanks" }, thanks),
-		h("div", { class: "orient" }, live("full", now)),
+		isTest ? h("div", { class: "note" }, "This is a test.") : null,
+		pill ? h("div", { class: "act" }, pill) : null,
 	);
 }
 
@@ -703,7 +613,6 @@ const SCREENS = {
 	today: todayScreen,
 	coming: comingScreen,
 	reminder: reminderScreen,
-	done: doneScreen,
 	night: nightScreen,
 };
 
@@ -748,30 +657,20 @@ function tick() {
 		if (el.textContent !== v) el.textContent = v;
 	}
 
-	// The reminder interrupts anything.
+	// The reminder comes up silently at the dose time and again at "remind again", for a minute
+	// each, unless the dose is already confirmed (by text) or the kiosk reminder is off.
 	const active = activeReminder(doses(), now, pending);
-	if (active && remindMode(active) !== "full") {
-		// Gentle or off: nothing takes over and nothing chimes. A reminder Mary opened herself
-		// goes back to the pictures after a minute.
-		if (current.name === "reminder" && (current.data?.id !== active.id || now - lastTouch > IDLE_MS)) show(home(now));
-	} else if (active) {
-		if (current.name === "done" && current.data?.id === active.id) {
-			/* just confirmed: let the Done screen finish */
-		} else if (current.name !== "reminder" || current.data?.id !== active.id) {
-			show("reminder", active);
-		}
-		const key = chimeKey(active, now);
-		if (key && !chimed[key]) {
-			chimed[key] = now;
-			store.set("chimed", chimed);
-			chime();
-		}
-	} else if (current.name === "reminder") {
-		// Closed elsewhere (Gary marked it) or the window ended.
+	let stage = active && remindMode() === "brief" ? chimeKey(active, now) : null;
+	// Only near its time: a kiosk that was off or reloading doesn't bring up a stale reminder.
+	if (stage && now - (stage.endsWith(":again") ? active.remind_again_at : active.due_at) > 10 * MIN) stage = null;
+	if (stage && !shown[`brief:${stage}`]) {
+		shown[`brief:${stage}`] = now;
+		store.set("shown", shown);
+		show("reminder", active);
+	} else if (current.name === "reminder" && (!active || current.data?.id !== active.id || now - current.since > BRIEF_MS)) {
 		show(home(now));
 	}
 
-	if (current.name === "done" && now - current.since > DONE_MS) show(home(now));
 	const night = nightNow(now);
 	if (night) {
 		// Night hours: anything but a reminder or its Done screen goes to the night screen.
@@ -789,7 +688,6 @@ function tick() {
 		lastMinute = p.mi;
 		if (current.name === "today" || current.name === "coming") render();
 		if (current.name === "frame") refreshChip(now);
-		if (current.name === "night") refreshNightNote(now);
 		maybeReload(p);
 	}
 }
@@ -799,30 +697,15 @@ function refreshChip(now) {
 	if (!strip) return;
 	const done = stripStatus(doses(), now, pending);
 	const old = strip.querySelector(".chip");
-	const g = gentleDose(now);
-	const text = g ? `Time for your ${doseWords(g.dose)}` : done ? `${capitalize(doseWords(done.dose))} done` : "";
+	const text = done ? `${capitalize(doseWords(done.dose))} done` : "";
 	if ((old?.textContent ?? "") === text) return;
 	old?.remove();
-	const chip = gentleNote(now, "chip gentle-note") ?? (done ? h("div", { class: "chip" }, icon("check"), h("span", {}, text)) : null);
-	if (chip) strip.append(chip);
-}
-
-/** Night screen: add or remove the quiet note when a gentle dose comes due or closes. */
-function refreshNightNote(now) {
-	const page = root.querySelector(".night-page");
-	if (!page) return;
-	const g = gentleDose(now);
-	const old = page.querySelector(".gentle-note");
-	if ((old?.textContent ?? "") === (g ? `Time for your ${doseWords(g.dose)}` : "")) return;
-	old?.remove();
-	const note = gentleNote(now, "gentle-note night-note");
-	if (note) page.append(note);
+	if (done) strip.append(h("div", { class: "chip" }, icon("check"), h("span", {}, text)));
 }
 
 function onDataChanged() {
 	if (current.name === "today" || current.name === "coming") render();
 	if (current.name === "frame") refreshChip(Date.now());
-	if (current.name === "night") refreshNightNote(Date.now());
 }
 
 /** Reload once a night at 3 AM to pick up new versions and clear any slow leaks. */
@@ -835,8 +718,7 @@ function maybeReload(p) {
 
 function pruneMemory() {
 	const cutoff = Date.now() - 3 * 24 * 60 * MIN;
-	for (const obj of [chimed, shown]) for (const [k, v] of Object.entries(obj)) if (v < cutoff) delete obj[k];
-	store.set("chimed", chimed);
+	for (const [k, v] of Object.entries(shown)) if (v < cutoff) delete shown[k];
 	store.set("shown", shown);
 }
 
@@ -861,7 +743,6 @@ document.addEventListener(
 	"pointerdown",
 	() => {
 		lastTouch = Date.now();
-		unlockAudio();
 		keepAwake();
 	},
 	{ capture: true },

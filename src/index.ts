@@ -258,11 +258,14 @@ admin.get("/overview", async (c) => {
 	});
 });
 
-/** How the kiosk shows a due dose: "full" takes over the screen with a chime, "gentle" is a quiet note on the pictures, "off" shows nothing (texts do the reminding). */
-const KIOSK_REMIND = ["full", "gentle", "off"] as const;
+/**
+ * How the kiosk shows a due dose. Mary confirms by text only (Gary, 2026-12-13).
+ * "brief": a silent reminder screen, no buttons, for a minute at the dose time and at "remind again".
+ * "off": nothing on the kiosk. Older values ("full", "gentle") read as "brief".
+ */
+const KIOSK_REMIND = ["brief", "off"] as const;
 function kioskRemind(settings: Record<string, string>) {
-	const v = settings.kiosk_remind;
-	return (KIOSK_REMIND as readonly string[]).includes(v) ? v : "full";
+	return settings.kiosk_remind === "off" ? "off" : "brief";
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -434,7 +437,7 @@ admin.post("/settings", async (c) => {
 		kiosk_remind?: string;
 	}>();
 	if (b.kiosk_remind !== undefined) {
-		if (!(KIOSK_REMIND as readonly string[]).includes(b.kiosk_remind)) return c.json({ error: "Pill reminder must be full, gentle or off" }, 400);
+		if (!(KIOSK_REMIND as readonly string[]).includes(b.kiosk_remind)) return c.json({ error: "Pill reminder must be brief or off" }, 400);
 		await setSetting(c.env, "kiosk_remind", b.kiosk_remind);
 	}
 	for (const k of ["night_start", "night_end"] as const) {
