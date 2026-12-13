@@ -43,8 +43,8 @@ Mary's phone ◀──text──▶ Twilio ◀───────────�
 ### Behaviour worth knowing
 
 - **Doses** are created a day ahead from the schedule, so the kiosk can run a whole day offline from its cache. A dose turned on or moved after its time has passed starts the next day (no surprise alerts).
-- **Reminder**: at the dose time the reminder covers any screen with a chime. At +30 min it chimes again. At +60 min (the "window") Gary gets a push. The reminder stays up for 3 hours by default ("Reminder stays up" in the admin page), then quietly goes away; a missed dose never shows Mary an error.
-- **Double-dose guard**: once she taps **I took them** (even offline), that dose can't remind again, and the frame strip shows "Noon pills done" until the next dose comes due. If Gary was already alerted and her tap arrives later, he gets a "confirmed late" follow-up.
+- **Reminder**: Mary gets a text at the dose time and confirms by replying OK; the kiosk has no confirm button (decided 2026-12-13: two ways to confirm was confusing). The kiosk shows "Time for your … pills" silently, with no buttons, for a minute at the dose time and again at +30 min ("Remind again"), then goes back to the pictures (Settings → Pill reminder on the kiosk: Brief or Off). At +60 min (the "window") Gary gets a push if the dose isn't confirmed. A missed dose never shows Mary an error.
+- **Double-dose guard**: once she replies OK, that dose can't remind again, and the frame strip shows "Noon pills done" until the next dose comes due. If Gary was already alerted and her reply arrives later, he gets a "confirmed late" follow-up.
 - **Gary's overrides**: Mark done, Skip, or Undo any dose in the admin page.
 - **Night screen** (default 9 PM to 7 AM, set in Settings): photos and menus give way to a dim clock with the day and date. A tap says "It's night-time." Medication reminders still come up over it. In Fully Kiosk Browser with its JavaScript Interface on, the backlight is turned down too.
 - **Proactive Today**: shown once each morning (default 8:30) and 60 minutes before each timed event, then back to the frame after 60 s.
@@ -120,7 +120,7 @@ Then **Run workflow**.
 
 ### 5b. Text reminders to Mary's phone (Twilio)
 
-The Worker can text Mary at each dose time, and again at "remind again" if she hasn't answered, from a Twilio number. Her reply of OK (or yes, done, I took them, 👍) confirms the dose exactly like tapping **I took them** on the kiosk, so the 60-minute alert to your phone still works the same way. Anything else she texts is passed on to your phone. If a text can't be sent, you're alerted; Mary never gets an error.
+The Worker can text Mary at each dose time, and again at "remind again" if she hasn't answered, from a dedicated Android phone running SMS Gateway for Android (or, optionally, a Twilio number). Her reply of OK (or yes, done, I took them, 👍) confirms the dose, so the 60-minute alert to your phone still works the same way. Anything else she texts is passed on to your phone. If none of a dose's texts can be sent, you're alerted; Mary never gets an error.
 
 1. Create a Twilio account, upgrade it, buy a local number and register it for texting (A2P 10DLC, Sole Proprietor). Follow the [step-by-step setup guide](https://claude.ai/artifact/KyuxvgXMKMCQuwYg2kkbfe). Use `<kiosk address>/texting-privacy` and `<kiosk address>/texting-terms` as the privacy policy and terms links in the registration.
 2. Add two GitHub secrets: `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (both on the Twilio Console home page), then **Run workflow**.

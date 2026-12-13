@@ -120,7 +120,7 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 		<label class="block">Reminder at the dose time<textarea id="sms-first" rows="2" maxlength="320"></textarea></label>
 		<label class="block">Second reminder, if she hasn't answered (leave empty for none)<textarea id="sms-again" rows="2" maxlength="320"></textarea></label>
 		<label class="block">Reply when she answers OK (leave empty for none)<textarea id="sms-thanks" rows="1" maxlength="320"></textarea></label>
-		<p class="muted"><b>{dose}</b> becomes "morning pills", "noon pills" or "evening pills", and <b>{time}</b> becomes "8 in the morning". A reply of OK, yes, done, I took them or 👍 counts like tapping "I took them" on the kiosk. Anything else she texts is sent on to your phone.</p>
+		<p class="muted"><b>{dose}</b> becomes "morning pills", "noon pills" or "evening pills", and <b>{time}</b> becomes "8 in the morning". A reply of OK, yes, done, I took them or 👍 confirms the dose (the kiosk has no confirm button). Anything else she texts is sent on to your phone.</p>
 		<div class="row" style="margin-top:6px">
 			<label><input type="checkbox" id="sms-on"> <b>Text Mary her reminders</b></label>
 			<button class="primary" id="sms-save">Save</button>
@@ -152,12 +152,12 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 	</section>
 
 	<section><h2>Doses</h2>
-		<p class="muted">Mary's tap means she says she took them, not proof. Mark a dose done after checking the pillbox, or skipped if it shouldn't count.</p>
+		<p class="muted">Mary's OK means she says she took them, not proof. Mark a dose done after checking the pillbox, or skipped if it shouldn't count.</p>
 		<div class="table-wrap"><table id="doses"><thead><tr><th>Day</th><th>Dose</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
 	</section>
 
 	<section><h2>Dry run</h2>
-		<p class="muted">A test dose runs the whole loop on short timings: the reminder and chime on the kiosk, the second chime, then the alert to your phone. It's labelled as a test on screen and in the alert, and doesn't touch the real schedule.</p>
+		<p class="muted">A test dose runs the whole loop on short timings: the text to the test number and the brief reminder on the kiosk, the second text and reminder, then the alert to your phone. Reply OK to the text to confirm it. It's labelled as a test on screen and in the alert, and doesn't touch the real schedule.</p>
 		<div class="row">
 			<label>Starts in <input type="number" id="t-in" value="1" min="0"> min</label>
 			<label>Remind again after <input type="number" id="t-again" value="2" min="1"> min</label>
@@ -211,12 +211,11 @@ label.block textarea { display: block; width: 100%; box-sizing: border-box; marg
 		<p class="muted">At night the kiosk shows only a dim clock with the day and date, so it doesn't light up the room. Medication reminders still come up. A tap says it's night-time.</p>
 		<div class="row" style="margin-top:10px">
 			<label>Pill reminder on the kiosk <select id="s-remind">
-				<option value="full">Full screen, with a chime</option>
-				<option value="gentle">Gentle: a quiet note on the pictures</option>
+				<option value="brief">Brief: shows silently for a minute</option>
 				<option value="off">Off (texts only)</option>
 			</select></label>
 		</div>
-		<p class="muted">Gentle shows "Time for your … pills" on the pictures, with no chime and nothing taking over the screen. Mary can tap it to say she took them, or ignore it. Off shows nothing on the kiosk. Either way, you're still alerted if a dose isn't confirmed, and test doses always use the full screen.</p>
+		<p class="muted">Brief shows "Time for your … pills" on the kiosk for a minute at the dose time and again at "remind again", with no sound and no buttons, then goes back to the pictures. Mary confirms by replying OK to the text; the kiosk has no confirm button. Off shows nothing on the kiosk. Either way, you're still alerted if a dose isn't confirmed.</p>
 		<div class="row"><button class="primary" id="save-settings">Save settings</button></div>
 	</section>
 
