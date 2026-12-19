@@ -4,7 +4,7 @@ import { verifyAccess } from "./access";
 import { checkPassword, clearCookie, hasSession, loginPage, passwordEnabled, sessionCookie } from "./password";
 import { encrypt, safeEqual } from "./crypto";
 import { deleteSetting, getSetting, getSettings, intSetting, setSetting } from "./db";
-import { ntfyServer, ntfyTopic, sendAlert } from "./alerts";
+import { ntfyServer, ntfyTopic, retryAlerts, sendAlert } from "./alerts";
 import { calendarSource, fetchIcal, googleAuthUrl, googleCallback, syncWindow, syncWithAlerts } from "./calendar";
 import { normalizeIcalUrl, parseMaryEvents } from "./ical";
 import {
@@ -666,6 +666,11 @@ async function scheduled(env: Env, now: number): Promise<void> {
 		console.error("text reminders failed", e);
 	}
 	await checkHeartbeat(env, now);
+	try {
+		await retryAlerts(env, now);
+	} catch (e) {
+		console.error("alert retry failed", e);
+	}
 	const lastAttempt = Number((await getSetting(env, "last_sync_attempt")) ?? "0");
 	if (now - lastAttempt >= SYNC_EVERY - 30_000) {
 		await setSetting(env, "last_sync_attempt", String(now));
