@@ -99,3 +99,34 @@ export async function sendAlert(env: Env, kind: AlertKind, message: string): Pro
 	if (!result.ok) console.error("alert not delivered", kind, result.detail);
 	return result.ok;
 }
+
+/** How long an undelivered alert keeps being retried. */
+const RETRY_FOR = 2 * 60 * 60_000;
+
+/**
+ * Re-sends alerts that didn't get through (ntfy.sh often answers 429 to Cloudflare's shared
+ * addresses), a few each minute, until they're delivered or two hours old. Test alerts aren't
+ * retried. A retried alert says when it first happened.
+ */
+export async function retryAlerts(env: Env, now: number): Promise<void> {
+	const { results } = await env.DB.prepare(
+		"SELECT id, at, kind, message FROM alerts WHERE delivered = 0 AND kind != 'test' AND at > ? ORDER BY at LIMIT 3",
+	)
+		.bind(now - RETRY_FOR)
+		.all<{ id: number; at: number; kind: AlertKind; message: string }>();
+	for (const a of results ?? []) {
+		const late = now - a.at > 2 * 60_000;
+		const when = new Date(a.at).toLocaleTimeString("en-US", { timeZone: env.TIMEZONE || "America/New_York", hour: "numeric", minute: "2-digit" });
+		const message = late ? `${a.message} (from ${when})` : a.message;
+		let result: { ok: boolean; detail: string };
+		try {
+			result = await deliver(env, a.kind, message);
+		} catch (err) {
+			result = { ok: false, detail: String(err) };
+		}
+		await env.DB.prepare("UPDATE alerts SET delivered = ?, detail = ? WHERE id = ?")
+			.bind(result.ok ? 1 : 0, `${result.detail} (retry)`, a.id)
+			.run();
+		if (!result.ok) break; // still refused: try again next minute
+	}
+}
