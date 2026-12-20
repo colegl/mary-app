@@ -378,6 +378,9 @@ function renderSettings() {
 	$("#s-night-start").value = data.settings.night.start;
 	$("#s-night-end").value = data.settings.night.end;
 	$("#s-remind").value = data.settings.kiosk_remind ?? "brief";
+	const daily = data.settings.daily_check ?? "09:00";
+	$("#s-daily").checked = daily !== "off";
+	$("#s-daily-at").value = daily === "off" ? "09:00" : daily;
 }
 
 function renderAlerts() {
@@ -490,6 +493,7 @@ $("#save-settings").addEventListener("click", async () => {
 				night_start: $("#s-night-start").value,
 				night_end: $("#s-night-end").value,
 				kiosk_remind: $("#s-remind").value,
+				daily_check: $("#s-daily").checked ? $("#s-daily-at").value || "09:00" : "off",
 			},
 		});
 		toast("Settings saved");

@@ -19,7 +19,7 @@ Fire tablet (kiosk PWA) ──device token──▶  Worker  ──▶ D1 (event
 Gary's browser (/admin) ──password──────────▶│  ├──▶ Google Calendar secret iCal address (every 15 min)
                                              │  ├──▶ ntfy or Pushover ──▶ Gary's Pixel
 Mary's phone ◀──text──▶ Twilio ◀────────────▶│  └──▶ Twilio (reminder texts; replies come back to /sms/twilio)
-                                Cron, every minute: dose watcher, kiosk-offline check, sync
+                                Cron, every minute: dose watcher, watchdog, sync
 ```
 
 | Path | What |
@@ -49,6 +49,7 @@ Mary's phone ◀──text──▶ Twilio ◀───────────�
 - **Night screen** (default 9 PM to 7 AM, set in Settings): photos and menus give way to a dim clock with the day and date. A tap says "It's night-time." Medication reminders still come up over it. In Fully Kiosk Browser with its JavaScript Interface on, the backlight is turned down too.
 - **Proactive Today**: shown once each morning (default 8:30) and 60 minutes before each timed event, then back to the frame after 60 s.
 - **Offline**: photos, today's items and dose times are cached; taps are queued and sent on reconnect. The server alerts Gary after 15 minutes without a heartbeat, and after 2 failed calendar syncs in a row.
+- **Watchdog** (src/watch.ts) catches things that are on but not working: the kiosk checking in by day without showing a photo for 20 minutes (it reports what it shows with each heartbeat), and the text phone not checking in with SMS Gateway's cloud for 45 minutes (asked every 10 minutes). Each alerts once, and again when it clears. A quiet **daily check** (default 9:00 AM, Settings) sums up the kiosk, the text phone and yesterday's doses; if it doesn't arrive, the Worker or the alerts are down.
 - **Nightly reload** at 3 AM picks up new versions.
 - **Event-linked photos**: a photo's "People" (e.g. Molly) are matched against today's event text; matching photos come up every other turn.
 

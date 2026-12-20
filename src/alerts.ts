@@ -13,9 +13,14 @@ export type AlertKind =
 	| "sync_ok"
 	| "test"
 	| "sms_failed"
-	| "sms_reply";
+	| "sms_reply"
+	| "sms_ok"
+	| "kiosk_stuck"
+	| "kiosk_ok"
+	| "daily";
 
-const URGENT: AlertKind[] = ["missed_dose", "offline", "sms_failed"];
+const URGENT: AlertKind[] = ["missed_dose", "offline", "sms_failed", "kiosk_stuck"];
+const QUIET: AlertKind[] = ["daily"];
 
 const TITLES: Record<AlertKind, string> = {
 	missed_dose: "Mary: dose not confirmed",
@@ -27,6 +32,10 @@ const TITLES: Record<AlertKind, string> = {
 	test: "Mary's kiosk: test alert",
 	sms_failed: "Mary: reminder text problem",
 	sms_reply: "Mary texted the reminder number",
+	sms_ok: "Mary's reminder texts: working again",
+	kiosk_stuck: "Mary's kiosk isn't showing photos",
+	kiosk_ok: "Mary's kiosk: photos are back",
+	daily: "Mary's kiosk: daily check",
 };
 
 /**
@@ -62,7 +71,7 @@ async function deliver(env: Env, kind: AlertKind, message: string): Promise<{ ok
 			user: env.PUSHOVER_USER,
 			title,
 			message,
-			priority: urgent ? "1" : "0",
+			priority: urgent ? "1" : QUIET.includes(kind) ? "-1" : "0",
 			url: adminUrl,
 			url_title: "Open the kiosk admin",
 		});
@@ -73,8 +82,8 @@ async function deliver(env: Env, kind: AlertKind, message: string): Promise<{ ok
 	const topic = await ntfyTopic(env);
 	const headers: Record<string, string> = {
 		Title: title,
-		Priority: urgent ? "high" : "default",
-		Tags: urgent ? "warning" : kind === "test" ? "test_tube" : "information_source",
+		Priority: urgent ? "high" : QUIET.includes(kind) ? "low" : "default",
+		Tags: urgent ? "warning" : kind === "test" ? "test_tube" : kind === "daily" ? "white_check_mark" : "information_source",
 		Click: adminUrl,
 	};
 	if (env.NTFY_TOKEN) headers.Authorization = `Bearer ${env.NTFY_TOKEN}`;

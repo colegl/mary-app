@@ -23,6 +23,7 @@ import {
 import { addDays, localParts, zonedToUtc } from "../public/app/shared/words.js";
 import { INBOUND_PATH, PHONE_PATH, connectPhone, connectTwilio, handleInbound, handlePhone, recentTexts, sendSms, smsConfigFrom, textDueDoses, checkTextCycles } from "./sms";
 import { DEFAULT_TEXTS, normalizeUsNumber } from "./smstext.js";
+import { DEFAULT_DAILY_CHECK, runWatchdog } from "./watch";
 
 type App = { Bindings: Env };
 const app = new Hono<App>();
@@ -244,6 +245,7 @@ admin.get("/overview", async (c) => {
 			preevent_min: intSetting(settings, "preevent_min", 60),
 			night: nightSettings(settings),
 			kiosk_remind: kioskRemind(settings),
+			daily_check: settings.daily_check ?? DEFAULT_DAILY_CHECK,
 		},
 		sms: await (async () => {
 			const cfg = smsConfigFrom(env, settings);
@@ -435,7 +437,12 @@ admin.post("/settings", async (c) => {
 		night_start?: string;
 		night_end?: string;
 		kiosk_remind?: string;
+		daily_check?: string;
 	}>();
+	if (b.daily_check !== undefined) {
+		if (b.daily_check !== "off" && !HHMM.test(b.daily_check)) return c.json({ error: "Daily check must be a time like 09:00, or off" }, 400);
+		await setSetting(c.env, "daily_check", b.daily_check);
+	}
 	if (b.kiosk_remind !== undefined) {
 		if (!(KIOSK_REMIND as readonly string[]).includes(b.kiosk_remind)) return c.json({ error: "Pill reminder must be brief or off" }, 400);
 		await setSetting(c.env, "kiosk_remind", b.kiosk_remind);
@@ -666,6 +673,7 @@ async function scheduled(env: Env, now: number): Promise<void> {
 		console.error("text reminders failed", e);
 	}
 	await checkHeartbeat(env, now);
+	await runWatchdog(env, now);
 	try {
 		await retryAlerts(env, now);
 	} catch (e) {
