@@ -23,7 +23,7 @@ import {
 } from "./shared/words.js";
 import { activeReminder, chimeKey, doseState, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.4.2";
+const APP_VERSION = "0.4.3";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
@@ -146,16 +146,28 @@ function nextPhoto(order, take) {
 	return p;
 }
 
+// What the kiosk knows about its photos, sent with each heartbeat so the admin page can say
+// why the frame is empty (Gary can't see the tablet's console).
+const diag = { list_error: "", shown: 0, failed: 0, last_error: "", last_shown: 0 };
+function photoProblem(what) {
+	diag.failed++;
+	diag.last_error = `${new Date().toISOString()} ${what}`.slice(0, 200);
+}
+
 async function refreshPhotos() {
 	if (!token()) return;
+	const had = photos.length;
 	try {
 		const body = await api("/api/photos");
 		photos = body.photos ?? [];
 		store.set("photos", photos);
+		diag.list_error = "";
 		noteNewPhotos();
 		pruneBlobCache();
-	} catch {
-		/* keep the cached list */
+		// The frame was showing only the clock: bring the pictures up now, not at the next visit.
+		if (!had && photos.length && current?.name === "frame") render();
+	} catch (e) {
+		diag.list_error = `${new Date().toISOString()} ${e?.message ?? e}`.slice(0, 200);
 	}
 }
 
@@ -182,7 +194,11 @@ async function heartbeat() {
 	try {
 		const r = await api("/api/heartbeat", {
 			method: "POST",
-			body: JSON.stringify({ device_id: deviceId, app_version: APP_VERSION }),
+			body: JSON.stringify({
+				device_id: deviceId,
+				app_version: APP_VERSION,
+				diag: { ...diag, screen: current?.name ?? "", listed: photos.length, token: !!token() },
+			}),
 		});
 		if (r.app_version && r.app_version !== APP_VERSION) store.set("update_waiting", r.app_version);
 	} catch {
@@ -202,15 +218,22 @@ async function photoSrc(url) {
 		res = await cache.match(url);
 		if (!res) {
 			const fresh = await fetch(url, { headers: { Authorization: `Bearer ${token()}` } });
-			if (!fresh.ok) return null;
+			if (!fresh.ok) {
+				photoProblem(`${url} HTTP ${fresh.status}`);
+				return null;
+			}
 			await cache.put(url, fresh.clone());
 			res = fresh;
 		}
-	} catch {
+	} catch (e) {
 		try {
 			res = await fetch(url, { headers: { Authorization: `Bearer ${token()}` } });
-			if (!res.ok) return null;
-		} catch {
+			if (!res.ok) {
+				photoProblem(`${url} HTTP ${res.status} (cache: ${e?.message ?? e})`);
+				return null;
+			}
+		} catch (e2) {
+			photoProblem(`${url} ${e2?.message ?? e2}`);
 			return null;
 		}
 	}
@@ -456,7 +479,10 @@ async function showPhoto() {
 	const cap = root.querySelector(".caption");
 	if (!main || !back) return;
 	const img = new Image();
+	img.onerror = () => photoProblem(`${p.url} wouldn't open as a picture`);
 	img.onload = () => {
+		diag.shown++;
+		diag.last_shown = Date.now();
 		main.classList.remove("on");
 		back.classList.remove("on");
 		cap.style.opacity = "0";

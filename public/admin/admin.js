@@ -64,12 +64,31 @@ function stat(k, v, cls = "") {
 	return h("div", { class: `stat ${cls}` }, h("div", { class: "k" }, k), h("div", { class: "v" }, v));
 }
 
+/** What the kiosk last said about its photos (sent with its heartbeat), in plain words. */
+function kioskPhotosStat(hb) {
+	let d = null;
+	try {
+		d = hb?.diag ? JSON.parse(hb.diag) : null;
+	} catch {
+		/* old kiosk version */
+	}
+	if (!d) return stat("Kiosk photos", hb ? "No report yet (the kiosk updates itself at 3 AM)" : "—");
+	const parts = [`${d.listed} on the kiosk`, `${d.shown} shown since it last restarted`];
+	if (d.last_shown) parts.push(`last one ${ago(d.last_shown)}`);
+	if (d.failed) parts.push(`${d.failed} wouldn't load (latest: ${d.last_error})`);
+	if (d.list_error) parts.push(`couldn't get the photo list: ${d.list_error}`);
+	if (d.screen) parts.push(`screen: ${d.screen}`);
+	const bad = d.listed === 0 || d.list_error || (d.failed && !d.shown);
+	return stat("Kiosk photos", parts.join(" · "), bad ? "bad" : "good");
+}
+
 function renderStatus() {
 	const hb = data.heartbeats[0];
 	const offline = !hb || Date.now() - hb.last_seen > 15 * 60000;
 	const syncBad = data.sync.fail_count > 0 || data.calendar_source === "none";
 	$("#status-grid").replaceChildren(
 		stat("Kiosk last checked in", hb ? `${ago(hb.last_seen)} (v${hb.app_version || "?"})` : "not set up yet", offline ? "bad" : "good"),
+		kioskPhotosStat(hb),
 		stat(
 			"Calendar",
 			data.calendar_source === "mock"
