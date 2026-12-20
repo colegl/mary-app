@@ -183,15 +183,15 @@ kiosk.post("/dose/confirm", async (c) => {
 });
 
 kiosk.post("/heartbeat", async (c) => {
-	const body = await c.req
-		.json<{ device_id?: string; app_version?: string }>()
-		.catch(() => ({}) as { device_id?: string; app_version?: string });
+	type Beat = { device_id?: string; app_version?: string; diag?: unknown };
+	const body = await c.req.json<Beat>().catch(() => ({}) as Beat);
 	const device = (body.device_id ?? "kiosk").slice(0, 64);
+	const diag = body.diag && typeof body.diag === "object" ? JSON.stringify(body.diag).slice(0, 1000) : "";
 	await c.env.DB.prepare(
-		`INSERT INTO heartbeat (device_id, last_seen, app_version) VALUES (?, ?, ?)
-		 ON CONFLICT(device_id) DO UPDATE SET last_seen = excluded.last_seen, app_version = excluded.app_version`,
+		`INSERT INTO heartbeat (device_id, last_seen, app_version, diag) VALUES (?, ?, ?, ?)
+		 ON CONFLICT(device_id) DO UPDATE SET last_seen = excluded.last_seen, app_version = excluded.app_version, diag = excluded.diag`,
 	)
-		.bind(device, Date.now(), (body.app_version ?? "").slice(0, 32))
+		.bind(device, Date.now(), (body.app_version ?? "").slice(0, 32), diag)
 		.run();
 	return c.json({ ok: true, app_version: APP_VERSION });
 });
