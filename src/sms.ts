@@ -47,7 +47,7 @@ export function smsConfigFrom(env: Env, s: Record<string, string>): SmsConfig {
 	const provider: Provider = s.sms_provider === "phone" ? "phone" : "twilio";
 	return {
 		provider,
-		phone_seen_at: Number(s.phone_seen_at) || null,
+		phone_seen_at: Math.max(Number(s.phone_seen_at) || 0, Number(s.gateway_seen_at) || 0) || null,
 		credentials: provider === "phone" ? Boolean(s.phone_login && s.phone_hook) : Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN),
 		on: s.sms_on === "1",
 		to: s.sms_to || null,
@@ -157,6 +157,26 @@ async function sendByPhone(env: Env, to: string, body: string): Promise<SendResu
 		return { ok: true, sid: String(r.body?.id ?? "") };
 	} catch (e) {
 		return { ok: false, code: null, error: String(e) };
+	}
+}
+
+/**
+ * When the text phone last checked in with the gateway's cloud (it does at least every 15
+ * minutes while the app's service runs). For the watchdog.
+ */
+export async function gatewayDevices(env: Env): Promise<{ ok: true; lastSeen: number | null } | { ok: false; auth: boolean; error: string }> {
+	const login = await phoneLogin(env);
+	if (!login) return { ok: false, auth: true, error: "the phone isn't connected in the admin page" };
+	try {
+		const r = await gate(login, "GET", "/devices");
+		if (r.status === 401 || r.status === 403) return { ok: false, auth: true, error: "the gateway no longer accepts the phone's username and password. Connect the phone again in the admin page." };
+		if (r.status >= 300) return { ok: false, auth: false, error: `the gateway answered ${r.status}` };
+		const seen = (Array.isArray(r.body) ? r.body : [])
+			.map((d: { lastSeen?: string }) => Date.parse(d.lastSeen ?? ""))
+			.filter((n: number) => Number.isFinite(n));
+		return { ok: true, lastSeen: seen.length ? Math.max(...seen) : null };
+	} catch (e) {
+		return { ok: false, auth: false, error: String(e) };
 	}
 }
 

@@ -23,7 +23,7 @@ import {
 } from "./shared/words.js";
 import { activeReminder, chimeKey, doseState, stripStatus } from "./shared/doses.js";
 
-const APP_VERSION = "0.4.3";
+const APP_VERSION = "0.4.4";
 const SEC = 1000;
 const MIN = 60 * SEC;
 const IDLE_MS = 60 * SEC;
@@ -148,7 +148,7 @@ function nextPhoto(order, take) {
 
 // What the kiosk knows about its photos, sent with each heartbeat so the admin page can say
 // why the frame is empty (Gary can't see the tablet's console).
-const diag = { list_error: "", shown: 0, failed: 0, last_error: "", last_shown: 0 };
+const diag = { list_error: "", shown: 0, failed: 0, last_error: "", last_shown: 0, started: Date.now() };
 function photoProblem(what) {
 	diag.failed++;
 	diag.last_error = `${new Date().toISOString()} ${what}`.slice(0, 200);
